@@ -389,6 +389,7 @@ public class Telnet_Multi {
     private String Bas_Interface = "";
     private String Loopback = "";
     private String runtimeDeviceName = "";
+    private String confirmedZteName = "";
     private String gatewayServerAddress = "";
     private String gatewayUsername = "";
     private String gatewayPassword = "";
@@ -2860,7 +2861,7 @@ public class Telnet_Multi {
                     updateRuntimeDeviceNameFromResponse(resp, Device, cmdSet);
 
                     recordVerifiedCllsSuccess(resp, Device, cmdSet);
-                    if (!checkEnvCommand(cmdSet, Loopback, Device, Num_row)) {
+                    if (!checkEnvCommand(cmdSet, Loopback, Device, Num_row, resp)) {
                         return;
                     }
                 } else if (loginVendorFamily == 'H' || loginVendorFamily == 'Z') {
@@ -3043,7 +3044,7 @@ public class Telnet_Multi {
                         updateRuntimeDeviceNameFromResponse(resp, Device, cmdSet);
 
                         recordVerifiedCllsSuccess(resp, Device, cmdSet);
-                        if (!checkEnvCommand(cmdSet, Loopback, Device, Num_row)) {
+                        if (!checkEnvCommand(cmdSet, Loopback, Device, Num_row, resp)) {
                             return;
                         }
                         write("");
@@ -3992,7 +3993,11 @@ public class Telnet_Multi {
         // SSH bootstrap reads return a response without updating the instance
         // read state. In particular a reconnect may retain an earlier '#'.
         // Privilege negotiation must use this new authenticated prompt.
-        if ("ZTE".equals(vendor)) rememberPromptTokenFromResponse(response);
+        if ("ZTE".equals(vendor)) {
+            rememberPromptTokenFromResponse(response);
+            // A '>' is provisional. An earlier '#' in the banner is not the login prompt.
+            if (s.endsWith(">") || !safeTrim(confirmedZteName).isEmpty()) return;
+        }
         String promptToken = extractPromptCandidateFromText(response, vendor, configuredDevice);
         updateRuntimeDeviceNameFromPromptToken(promptToken, configuredDevice);
     }
@@ -4022,6 +4027,7 @@ public class Telnet_Multi {
     }
 
     private void updateRuntimeDeviceNameFromLogFile(File logFile, String configuredDevice, String vendorOrCmdSet) {
+        if (!safeTrim(confirmedZteName).isEmpty()) return;
         // Junos identity is pinned at authenticated login, never learned again
         // from an interrupted command or a different RE in a saved transcript.
         if ("J".equals(extractVendorPrefix(vendorOrCmdSet))
@@ -5731,10 +5737,41 @@ public class Telnet_Multi {
         return false;
     }
 
-    private boolean ensureZtePrivilegedMode(String cmdSet, String Loopback, String Device, int Num_row) {
+    // A stale workbook row is not sufficient authority to enable a different node.
+    // Use only the current authenticated banner, never the saved or gateway log.
+    private static boolean confirmsZteTarget(String login, String ip, String name) {
+        if (login == null || safeTrim(ip).isEmpty()) return false;
+        String clean = stripTerminalControlSequences(login);
+        Matcher loopback = Pattern.compile("(?im)^\\h*IP\\h+Loopback\\h*:\\h*([^\\r\\n]*)").matcher(clean);
+        Matcher site = Pattern.compile("(?im)^\\h*Site\\h+name\\h*:\\h*([^\\r\\n]*)").matcher(clean);
+        if (!loopback.find() || !ip.equals(loopback.group(1).trim()) || loopback.find()
+                || !site.find()) return false;
+        String siteName = site.group(1).trim();
+        return !siteName.isEmpty() && !site.find()
+                && (name.equalsIgnoreCase(siteName)
+                    || name.toUpperCase(Locale.ROOT).endsWith("-" + siteName.toUpperCase(Locale.ROOT)));
+    }
+
+    private boolean ensureZtePrivilegedMode(String cmdSet, String Loopback, String Device, int Num_row,
+            String loginResponse) {
         try {
             final DeviceEnableSettings.Snapshot settings = enableSettings().loadZte();
-            final String expectedNode = resolveLogDeviceName(Device);
+            String initial = currentPromptTokenFromState();
+            String actual = extractNodeNameFromPromptToken(initial);
+            String configured = resolveLogDeviceName(Device);
+            boolean renamed = initial.endsWith(">") && !matchesDeviceForLogComparison(configured, actual);
+            if (renamed && (!"lldp-link_optic".equals(normalizeCmdSetFamily(cmdSet))
+                    || !nodeLoginCredentialSubmitted || !safeTrim(runtimeDeviceName).isEmpty()
+                    || zteEnableState(initial, actual) != ZteEnableFlow.State.USER
+                    || !confirmsZteTarget(loginResponse, Loopback, actual))) {
+                return failZteEnable(Loopback, Device, cmdSet, Num_row, "Unverified ZTE login name mismatch");
+            }
+            final String pinned = renamed ? initial.substring(0, initial.length() - 1) : safeTrim(confirmedZteName);
+            final String expectedNode = renamed ? actual : configured;
+            if (!pinned.isEmpty() && !(pinned + ">").equalsIgnoreCase(initial)
+                    && !(pinned + "#").equalsIgnoreCase(initial)) {
+                return failZteEnable(Loopback, Device, cmdSet, Num_row, "ZTE node changed on reconnect");
+            }
             boolean success = ZteEnableFlow.enter(new ZteEnableFlow.Session() {
                 public ZteEnableFlow.State current() { return zteEnableState(currentPromptTokenFromState(), expectedNode); }
                 public void command(String value) { write(value); }
@@ -5743,7 +5780,12 @@ public class Telnet_Multi {
                     String response = readUntilAny("ssword:", "#", ">");
                     LOG.append(settings.redact(response));
                     rememberPromptTokenFromResponse(response);
-                    return zteEnableState(response, expectedNode, settings);
+                    ZteEnableFlow.State state = zteEnableState(response, expectedNode, settings);
+                    if (!pinned.isEmpty() && (state == ZteEnableFlow.State.USER
+                            || state == ZteEnableFlow.State.PRIVILEGED)
+                            && !(pinned + (state == ZteEnableFlow.State.USER ? ">" : "#"))
+                                    .equalsIgnoreCase(currentPromptTokenFromState())) return ZteEnableFlow.State.FAILED;
+                    return state;
                 }
                 public void attempt(int number, boolean accepted) {
                     String line = "[ZTE-ENABLE]" + buildConsoleNodePrefix(Num_row, Loopback, Device)
@@ -5751,13 +5793,18 @@ public class Telnet_Multi {
                     System.out.println(line); logwork(line + "\n");
                 }
             }, settings.candidates(), nodeUsesBackupCredentials);
+            if (success && renamed) {
+                confirmedZteName = pinned;
+                updateRuntimeDeviceNameFromPromptToken(currentPromptTokenFromState(), Device);
+                recordVerifiedCllsSuccess(loginResponse, actual, cmdSet);
+            }
             return success || failZteEnable(Loopback, Device, cmdSet, Num_row, "Configured attempts did not reach privileged mode");
         } catch (IOException ex) {
             return failZteEnable(Loopback, Device, cmdSet, Num_row, "Enable settings unavailable or empty. Save ZTE Enable passwords in Bot Settings before collecting logs.");
         }
     }
 
-    private boolean checkEnvCommand(String cmdSet, String Loopback, String Device, int Num_row) {
+    private boolean checkEnvCommand(String cmdSet, String Loopback, String Device, int Num_row, String loginResponse) {
         boolean vendorError = false;
         String promptChar = "#";
         String envCmd = "";
@@ -5770,7 +5817,7 @@ public class Telnet_Multi {
             promptChar = "#";
             envCmd = "environment no more";
         } else if (cmdSet.charAt(0) == 'Z') {
-            if (!ensureZtePrivilegedMode(cmdSet, Loopback, Device, Num_row)) {
+            if (!ensureZtePrivilegedMode(cmdSet, Loopback, Device, Num_row, loginResponse)) {
                 return false;
             }
             promptChar = "#";
@@ -5789,6 +5836,10 @@ public class Telnet_Multi {
             }
 
             updateRuntimeDeviceNameFromResponse(resp, Device, cmdSet);
+            if (!safeTrim(confirmedZteName).isEmpty()
+                    && !(confirmedZteName + "#").equalsIgnoreCase(currentPromptTokenFromState())) {
+                return failZteEnable(Loopback, Device, cmdSet, Num_row, "ZTE node changed during paging setup");
+            }
 
             //   tolerance   WrongVendor --
             //  resp.contains("^")  
@@ -7318,7 +7369,7 @@ public class Telnet_Multi {
             }
             updateRuntimeDeviceNameFromResponse(resp, Device, cmdSet);
             recordVerifiedCllsSuccess(resp, Device, cmdSet);
-            if (!checkEnvCommand(cmdSet, Loopback, Device, Num_row)) return false;
+            if (!checkEnvCommand(cmdSet, Loopback, Device, Num_row, resp)) return false;
             return true;
         }
 
@@ -7403,7 +7454,7 @@ public class Telnet_Multi {
 
                 updateRuntimeDeviceNameFromResponse(resp, Device, cmdSet);
                 recordVerifiedCllsSuccess(resp, Device, cmdSet);
-                if (!checkEnvCommand(cmdSet, Loopback, Device, Num_row)) {
+                if (!checkEnvCommand(cmdSet, Loopback, Device, Num_row, resp)) {
                     return false;
                 }
                 write("");

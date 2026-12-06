@@ -21,6 +21,15 @@ primary login at `NODE#` keeps its existing behavior. SSH login and reconnect
 responses replace any older prompt state, so a previous privileged session cannot
 hide a new user-mode session.
 
+When a TRUE Link Optical login ends in `>` and the hostname differs from the
+workbook, the collector checks the fresh authenticated banner. The loopback
+must equal the requested IP and the site must match the hostname or its site
+suffix. A missing, conflicting or repeated field stops negotiation. The new
+hostname is provisional until the exact same name returns at `#`. Collection
+and reconnect then use this name. The normal inventory update writes the
+corrected name back to the row after the collection batch. A failed privilege
+check leaves the name unchanged.
+
 An optional CLLS backup login to ZTE explicitly sends `enable` even when the login
 prompt is `NODE#`. Some alternative accounts show that prompt before completing
 Enable authentication. Reconnecting with the selected backup repeats negotiation

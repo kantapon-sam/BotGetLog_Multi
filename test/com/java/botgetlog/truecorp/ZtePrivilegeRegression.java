@@ -39,6 +39,7 @@ public final class ZtePrivilegeRegression {
             loginThenEnable(true, ">", "Password:\r\nOTHER-NODE#", false, "enable\nsynthetic-enable\n");
             loginThenEnable(false, ">", "Account locked\r\nPassword:", false, "enable\n");
             loginThenEnable(false, ">", "Password:\r\nIncorrect password\r\nQA-NODE>", false, "enable\nsynthetic-enable\n");
+            testStaleWorkbookName();
             Object[] stale = fixture("QA-NODE#");
             set(stale[0], "s", "QA-NODE#");
             invoke(stale[0], "updateRuntimeDeviceNameFromResponse", new Class[]{String.class,String.class,String.class}, "QA-NODE>","QA-NODE",CMD);
@@ -103,13 +104,58 @@ public final class ZtePrivilegeRegression {
         set(collector,"nodeUsesBackupCredentials",backup);
         invoke(collector,"updateRuntimeDeviceNameFromResponse",new Class[]{String.class,String.class,String.class},response,node,CMD);
         ((ByteArrayOutputStream)fixture[1]).reset();
-        check(Boolean.valueOf(expected).equals(invoke(collector,"ensureZtePrivilegedMode",
-                new Class[]{String.class,String.class,String.class,int.class},CMD,"192.0.2.1",node,1)),
+        check(expected == enable(collector,node,response),
                 "privilege result primary/backup="+backup+" prompt="+node+suffix);
         check(sent.equals(writes(fixture)),"only expected enable/password writes");
         check(!get(collector,"LOG").toString().contains("synthetic-enable"),"enable secret excluded from transcript");
     }
-    private static Object enable(Object c)throws Exception{return invoke(c,"ensureZtePrivilegedMode",new Class[]{String.class,String.class,String.class,int.class},CMD,"192.0.2.1","QA-NODE",1);}
+    private static void testStaleWorkbookName() throws Exception {
+        String banner = "Site name:QA-10\r\nIP Loopback :192.0.2.1\r\nCPE-QA-10>";
+        String accepted = "Password:\r\nCPE-QA-10#";
+        String writes = "enable\nsynthetic-enable\n";
+        Object[] ok = staleWorkbook(banner, accepted, true, writes);
+        staleWorkbook(banner, "CPE-QA-10#", true, "enable\n");
+        staleWorkbook(banner, "Password:\r\nIncorrect password\r\nCPE-QA-10>", false, writes);
+        staleWorkbook(banner, "Password:\r\nCPE-QA-09#", false, writes);
+        staleWorkbook(banner, "Password:\r\nOTHER-CPE-QA-10#", false, writes);
+        staleWorkbook(banner, "Account locked\r\nPassword:", false, "enable\n");
+        staleWorkbook(banner, "CPE-QA-10(config)#", false, "enable\n");
+        staleWorkbook(banner.replace("192.0.2.1", "192.0.2.10"), accepted, false, "");
+        staleWorkbook(banner.replace("name:QA-10", "name:QA-09"), accepted, false, "");
+        staleWorkbook("IP Loopback :192.0.2.2\r\n" + banner, accepted, false, "");
+        staleWorkbook("CPE-QA-10>", accepted, false, "");
+        // On reconnect neither a different '#' nor a suffix match may replace the captured name.
+        for (String other : Arrays.asList("CPE-QA-09#", "OTHER-CPE-QA-10>")) {
+            invoke(ok[0], "updateRuntimeDeviceNameFromResponse", new Class[]{String.class,String.class,String.class},
+                    other, "CPE-QA-09", CMD);
+            check(!enable(ok[0], "CPE-QA-09", other) && writes(ok).equals(writes), "reconnect stays pinned");
+            check("CPE-QA-10".equals(get(ok[0],"runtimeDeviceName")), "keep verified identity");
+        }
+    }
+
+    private static Object[] staleWorkbook(String banner, String reply, boolean expected, String sent) throws Exception {
+        String old = "CPE-QA-09";
+        Object[] f = fixture("Password:\r\n" + banner + "\r\n" + reply);
+        String login = (String) invoke(f[0], "completeSshNodeLogin",
+                new Class[]{String.class,String.class,String.class,String.class,String.class,String.class},
+                "192.0.2.1", old, CMD, "Username:", "clls", "synthetic-login");
+        invoke(f[0], "updateRuntimeDeviceNameFromResponse", new Class[]{String.class,String.class,String.class},
+                login, old, CMD);
+        check(get(f[0],"runtimeDeviceName") == null, "user prompt is provisional");
+        ((ByteArrayOutputStream)f[1]).reset();
+        check(enable(f[0], old, login) == expected, "stale row result");
+        check(sent.equals(writes(f)), "stale row enable writes");
+        check(expected ? "CPE-QA-10".equals(get(f[0],"runtimeDeviceName"))
+                : get(f[0],"runtimeDeviceName") == null, "commit name only after confirmation");
+        check(!get(f[0],"LOG").toString().contains("synthetic-enable"), "redacted enable");
+        return f;
+    }
+
+    private static boolean enable(Object c, String name, String login) throws Exception {
+        return (Boolean)invoke(c,"ensureZtePrivilegedMode",new Class[]{String.class,String.class,String.class,int.class,String.class},
+                CMD,"192.0.2.1",name,1,login);
+    }
+    private static Object enable(Object c)throws Exception{return enable(c,"QA-NODE","");}
     private static Object[] fixture(String input)throws Exception {
         Field field=Unsafe.class.getDeclaredField("theUnsafe");field.setAccessible(true);
         Object c=((Unsafe)field.get(null)).allocateInstance(Quiet.class);
