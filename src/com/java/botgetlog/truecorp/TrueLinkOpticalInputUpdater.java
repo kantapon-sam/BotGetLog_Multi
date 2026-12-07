@@ -47,6 +47,8 @@ final class TrueLinkOpticalInputUpdater {
     // underscore is a regex word character, so a leading \\b misses that IP.
     private static final Pattern HUAWEI_HINT_PATTERN = Pattern.compile(
             "(?i)(?:HUAWEI|H910C(?:-A)?|(?:^|[^A-Z0-9])ATN(?:[-_ ]?9\\d{2,3})?(?:$|[^A-Z0-9]))");
+    private static final Pattern SHORT_SITE_HUAWEI_MODEL = Pattern.compile(
+            "(?i)(?:^|[^A-Z0-9])(?:ATN950C|H950C)(?:$|[^A-Z0-9])");
     private static final Pattern ZTE_HINT_PATTERN = Pattern.compile(
             "(?i)(?:ZTE|ZXCTN|M6000|ZXR10)");
     private static final Pattern GROUP_PATTERN = Pattern.compile(
@@ -124,6 +126,7 @@ final class TrueLinkOpticalInputUpdater {
 
     private static List<DiscoveredNode> readDiscoveredNodes(File neighborFile, AutoAddIpPolicy policy) throws Exception {
         List<DiscoveredNode> nodes = new ArrayList<DiscoveredNode>();
+        List<DiscoveredNode> shortSites = new ArrayList<DiscoveredNode>();
         try (BufferedReader reader = new BufferedReader(new FileReader(neighborFile))) {
             String headerLine = reader.readLine();
             if (headerLine == null) {
@@ -146,21 +149,27 @@ final class TrueLinkOpticalInputUpdater {
                 String description = valueAt(cols, descIdx);
                 String neighborSysName = valueAt(cols, neighborIdx);
                 String neighborDes = valueAt(cols, neighborDesIdx);
-                boolean verified = DiscoveryPeer.confirms(neighborSysName, description, valueAt(cols, stateIdx));
+                String state = valueAt(cols, stateIdx);
+                boolean verified = DiscoveryPeer.confirms(neighborSysName, description, state);
+                boolean shortSite = inferGroup(neighborSysName).isEmpty() && isValidIpv4(sourceIp)
+                        && DiscoveryPeer.confirmsShortSite(neighborSysName, description, state);
                 String deviceName = normalizeDeviceName(verified || neighborDes.isEmpty() ? neighborSysName : neighborDes);
                 String ip = DiscoveryPeer.destination(sourceIp, description);
                 if (deviceName.isEmpty() || ip.isEmpty()
                         || !policy.allows(ip)
-                        || !isEligibleDiscoveredNodeName(deviceName)
+                        || (!shortSite && !isEligibleDiscoveredNodeName(deviceName))
                         || (!verified && !descriptionMatchesDiscoveredNode(deviceName, description, neighborDes))
                         || isBlockedDiscoveredNodeName(deviceName, neighborSysName, neighborDes, description)) {
                     continue;
                 }
-                DiscoveredNode node = new DiscoveredNode(deviceName, ip, sourceIp, description);
+                DiscoveredNode node = new DiscoveredNode(deviceName, ip, sourceIp, description, "", shortSite);
                 node.verifiedPeer = verified;
-                nodes.add(node);
+                if (shortSite) shortSites.add(node);
+                else nodes.add(node);
             }
         }
+        // Preserve the established winner when more than one name advertises the same IP.
+        nodes.addAll(shortSites);
         return nodes;
     }
 
@@ -219,7 +228,7 @@ final class TrueLinkOpticalInputUpdater {
                         ip,
                         sourceIp,
                         description,
-                        detail));
+                        detail, false));
             }
         }
         return nodes;
@@ -268,7 +277,7 @@ final class TrueLinkOpticalInputUpdater {
             boolean migrated = reportFile != null && DiscoveryRemovalReports.importOnce(reportFile.getParentFile(), existingIps, history);
             for (DiscoveredNode node : discovered) {
                 if (!history.blockedReason(node.ip, node.verifiedPeer, "").isEmpty()
-                        || !isEligibleDiscoveredNodeName(node.deviceName)
+                        || node.group.isEmpty()
                         || (!node.verifiedPeer && !descriptionMatchesDiscoveredNode(node.deviceName, node.description, node.detail))
                         || isBlockedDiscoveredNodeName(node.deviceName, node.description, node.detail)) {
                     continue;
@@ -652,16 +661,13 @@ final class TrueLinkOpticalInputUpdater {
         final String detail;
         boolean verifiedPeer;
 
-        DiscoveredNode(String deviceName, String ip, String sourceIp, String description) {
-            this(deviceName, ip, sourceIp, description, "");
-        }
-
-        DiscoveredNode(String deviceName, String ip, String sourceIp, String description, String detail) {
+        DiscoveredNode(String deviceName, String ip, String sourceIp, String description, String detail, boolean shortSite) {
             this.deviceName = deviceName;
             this.ip = ip;
             this.sourceIp = sourceIp;
-            this.group = inferGroup(deviceName);
-            this.cmdSet = inferCmdSet(deviceName, description, detail);
+            this.group = shortSite ? "CPE" : inferGroup(deviceName);
+            this.cmdSet = shortSite && SHORT_SITE_HUAWEI_MODEL.matcher(description).find()
+                    ? HUAWEI_CMDSET : inferCmdSet(deviceName, description, detail);
             this.description = description;
             this.detail = detail;
         }

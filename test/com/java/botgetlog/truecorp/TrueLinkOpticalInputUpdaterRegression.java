@@ -28,6 +28,7 @@ public final class TrueLinkOpticalInputUpdaterRegression {
         verifyNeighborIdentityMatchesDescription();
         verifyCanonicalDeviceIdentityKey();
         verifyRecursiveNeighborDiscovery();
+        verifyShortSiteDiscovery();
         verifyForeignNeighborAliasesNotDiscovered();
         verifyAtomicNextSiteQueue();
         verifySameNameDifferentDevices(false);
@@ -172,6 +173,27 @@ public final class TrueLinkOpticalInputUpdaterRegression {
             assertEquals("CPE-RYG0039", names.size() == 1 ? names.get(0) : "");
         } finally {
             Files.deleteIfExists(csv.toPath());
+        }
+    }
+
+    private static void verifyShortSiteDiscovery() throws Exception {
+        Path file = Files.createTempFile("short-site-peer", ".csv");
+        try {
+            Files.write(file, Arrays.asList("IP loopback,Description,Neighbor SysName,Current State",
+                    "10.150.1.1,To_CPE-BKE9304_H950C_10.150.1.2,BKE9304,UP",
+                    "10.150.1.1,To_BKE9305_HW_10.150.1.3,BKE9305,up",
+                    "10.150.1.1,To_BKE9306_EXTRA_10.150.1.4,BKE9306,DOWN",
+                    "10.150.1.1,To_BKE93070_10.150.1.4,BKE9307,UP",
+                    "10.150.1.1,To_BKE9308_10.150.1.1,BKE9308,UP",
+                    "10.150.1.1,To_BKE9309_10.150.1.4_10.150.1.5,BKE9309,UP",
+                    "10.150.1.1,To_BKE9310_10.150.1.4,BKE9310,",
+                    "10.150.1.1,To_BKE9311_10.207.1.4,BKE9311,UP",
+                    "10.150.1.1,To_OTHER0001_BKE9312_10.150.1.4,BKE9312,UP",
+                    ",To_BKE9313_10.150.1.4,BKE9313,UP"), StandardCharsets.UTF_8);
+            assertEquals("BKE9304|BKE9305", String.join("|",
+                    TrueLinkOpticalInputUpdater.readDiscoveredDeviceNamesForTesting(file.toFile())));
+        } finally {
+            Files.deleteIfExists(file);
         }
     }
 
