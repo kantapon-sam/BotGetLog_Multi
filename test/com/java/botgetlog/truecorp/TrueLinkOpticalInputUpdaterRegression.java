@@ -25,6 +25,7 @@ public final class TrueLinkOpticalInputUpdaterRegression {
         verifyVendorCmdSetInference();
         verifyTrueAutoAddIpScope();
         verifyDiscoveryPolicy();
+        verifyNeIpCorrection();
         verifyNeighborIdentityMatchesDescription();
         verifyCanonicalDeviceIdentityKey();
         verifyRecursiveNeighborDiscovery();
@@ -87,6 +88,19 @@ public final class TrueLinkOpticalInputUpdaterRegression {
             assertEquals("false", Boolean.toString(
                     TrueLinkOpticalInputUpdater.isAllowedTrueAutoAddIp(ip)));
         }
+    }
+
+    private static void verifyNeIpCorrection() throws Exception {
+        Path root = Files.createTempDirectory("ne-ip-policy");
+        Path config = Files.createDirectory(root.resolve("_config"));
+        Files.write(config.resolve("auto-add-ne-ip-corrections.tsv"), Arrays.asList(
+                "BKE9304\t10.85.1.2\t10.150.1.2"), StandardCharsets.UTF_8);
+        com.truelinkoptical.shared.AutoAddIpPolicy policy =
+                com.truelinkoptical.shared.AutoAddIpPolicy.forWorkbook(root.resolve("UserInterface_Input.xlsx"));
+        if (!policy.isCorrectedPair("bke9304", "10.85.1.2")
+                || policy.isCorrectedPair("BKE9305", "10.85.1.2")
+                || policy.isCorrectedPair("BKE9304", "10.150.1.2"))
+            throw new AssertionError("A correction must match both the obsolete IP and the device name");
     }
 
     private static void verifyDiscoveryPolicy() {

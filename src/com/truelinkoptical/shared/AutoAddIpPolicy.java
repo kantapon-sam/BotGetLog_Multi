@@ -8,6 +8,8 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Collections;
 import java.util.Set;
 
 /** IPv4 admission for new workbook rows. Both collectors and Control use this format. */
@@ -15,17 +17,51 @@ public final class AutoAddIpPolicy {
     public static final String FILE = "_config/auto-add-ip.properties";
     public static final String DEFAULT_ALLOW = "10.85/16,10.150/16,10.163/16,10.165/16,10.167/16,10.185/16,10.207/16";
     public static final AutoAddIpPolicy DEFAULT = new AutoAddIpPolicy(DEFAULT_ALLOW, "10.207/16");
+    private final Set<String> correctedPairs;
     private final List<Range> allowed, excluded;
     public final String allow, exclude;
 
     public AutoAddIpPolicy(String allow, String exclude) {
+        correctedPairs = Collections.emptySet();
         allowed = ranges(allow);
         excluded = ranges(exclude);
         this.allow = join(allowed);
         this.exclude = join(excluded);
     }
 
+    private AutoAddIpPolicy(AutoAddIpPolicy ranges, Set<String> correctedPairs) {
+        this.allowed = ranges.allowed;
+        this.excluded = ranges.excluded;
+        this.allow = ranges.allow;
+        this.exclude = ranges.exclude;
+        this.correctedPairs = correctedPairs;
+    }
+
     public static AutoAddIpPolicy forWorkbook(Path workbook) throws IOException {
+        AutoAddIpPolicy ranges = rangesForWorkbook(workbook);
+        Path file = workbook.toAbsolutePath().getParent().resolve("_config/auto-add-ne-ip-corrections.tsv");
+        if (Files.notExists(file)) return ranges;
+        Set<String> pairs = new LinkedHashSet<>();
+        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            if (line.trim().isEmpty()) continue;
+            String[] fields = line.split("\t", -1);
+            if (fields.length != 3 || fields[0].trim().isEmpty() || ipv4(fields[1]) < 0
+                    || ipv4(fields[2]) < 0 || fields[1].equals(fields[2]))
+                throw new IOException("Invalid NE IP correction in " + file);
+            pairs.add(pair(fields[0], fields[1]));
+        }
+        return new AutoAddIpPolicy(ranges, pairs);
+    }
+
+    private static String pair(String name, String ip) {
+        return name.trim().toUpperCase(Locale.ROOT) + "\t" + ip;
+    }
+
+    public boolean isCorrectedPair(String name, String ip) {
+        return !correctedPairs.isEmpty() && correctedPairs.contains(pair(name, ip));
+    }
+
+    private static AutoAddIpPolicy rangesForWorkbook(Path workbook) throws IOException {
         String frozen = System.getenv("TRUE_AUTO_ADD_POLICY_FILE");
         Path path = frozen == null ? workbook.toAbsolutePath().getParent().resolve(FILE) : Paths.get(frozen);
         if (frozen == null && Files.notExists(path)) return DEFAULT;

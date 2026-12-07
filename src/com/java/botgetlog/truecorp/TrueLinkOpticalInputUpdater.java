@@ -156,7 +156,7 @@ final class TrueLinkOpticalInputUpdater {
                 String deviceName = normalizeDeviceName(verified || neighborDes.isEmpty() ? neighborSysName : neighborDes);
                 String ip = DiscoveryPeer.destination(sourceIp, description);
                 if (deviceName.isEmpty() || ip.isEmpty()
-                        || !policy.allows(ip)
+                        || !policy.allows(ip) || policy.isCorrectedPair(deviceName, ip)
                         || (!shortSite && !isEligibleDiscoveredNodeName(deviceName))
                         || (!verified && !descriptionMatchesDiscoveredNode(deviceName, description, neighborDes))
                         || isBlockedDiscoveredNodeName(deviceName, neighborSysName, neighborDes, description)) {
@@ -217,7 +217,7 @@ final class TrueLinkOpticalInputUpdater {
                 String ip = normalizeIp(valueAt(cols, targetIpIdx));
                 String sourceIp = normalizeIp(valueAt(cols, sourceIpIdx));
                 if (deviceName.isEmpty() || ip.isEmpty() || !ip.equals(DiscoveryPeer.destination(sourceIp, description))
-                        || !policy.allows(ip)
+                        || !policy.allows(ip) || policy.isCorrectedPair(deviceName, ip)
                         || !isEligibleDiscoveredNodeName(deviceName)
                         || !descriptionMatchesDiscoveredNode(deviceName, description, detail)
                         || isBlockedDiscoveredNodeName(deviceName, target, description, detail)) {
