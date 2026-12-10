@@ -1,6 +1,6 @@
 {
-  "version": "1.2.43",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.43/BotGetLog_Multi-dist-1.2.43.zip",
-  "sha256": "23c71f7d8539f284a15e7e0736306ca9090b6c26ef420f7fe98f106c1c2547f8",
-  "notes": "Released 1.2.43: Configure up to five local TRUE CLLS backup accounts on Windows."
+  "version": "1.2.44",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.44/BotGetLog_Multi-dist-1.2.44.zip",
+  "sha256": "118b3971dd42688a3f5ed406363c5b94980b9ec75343255bf0c25940e27966c6",
+  "notes": "Released 1.2.44: Keep Windows CLLS backup settings and remove the separate gateway setup."
 }
