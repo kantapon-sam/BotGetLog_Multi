@@ -90,6 +90,7 @@
             </manifest>
             <fileset dir="${build.classes.dir}">
                 <include name="com/java/launcher/**/*.class"/>
+                <include name="com/java/botgetlog/truecorp/TrueGatewaySettings*.class"/>
                 <include name="com/java/botgetlog/truecorp/TrueCllsBackupSettings*.class"/>
                 <include name="com/java/botgetlog/truecorp/TrueCllsCredentialStore*.class"/>
                 <include name="com/java/botgetlog/truecorp/CllsFallback*.class"/>

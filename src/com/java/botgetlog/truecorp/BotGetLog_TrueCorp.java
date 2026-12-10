@@ -1054,16 +1054,9 @@ public class BotGetLog_TrueCorp {
         String userL2 = firstSettingValue(settings, "L2Username", "userL2");
         String pwL2 = firstSettingValue(settings, "L2Password", "pwL2");
 
-        if (userServer.isEmpty() || pwServer.isEmpty()) {
-            TrueCllsCredentialStore.StoredCredential fallback = TrueGatewaySettings.load(gatewayStore);
-            if (userServer.isEmpty()) userServer = fallback.username;
-            if (pwServer.isEmpty() && userServer.equals(fallback.username)) pwServer = fallback.password;
-            if (userServer.isEmpty() || pwServer.isEmpty()) {
-                throw new IllegalArgumentException("Missing gateway login. Check gatewayUsername and gatewayPassword in the TRUE workbook.");
-            }
-        }
-
-        return new CachedSettings(gatewayServers, userServer, pwServer, userCLLS, pwCLLS, userL2, pwL2);
+        TrueCllsCredentialStore.StoredCredential gateway = TrueGatewaySettings.resolve(gatewayStore, userServer, pwServer,
+                System.getProperty("os.name", "").startsWith("Windows"));
+        return new CachedSettings(gatewayServers, gateway.username, gateway.password, userCLLS, pwCLLS, userL2, pwL2);
     }
 
     public static LiveProbeConfig loadLiveProbeConfig() throws IOException {
@@ -1501,7 +1494,7 @@ public class BotGetLog_TrueCorp {
                 }
 
                 if (desktop && result.status == Telnet_Multi.LoginValidationResult.Status.GATEWAY_REJECTED) {
-                    throw new IllegalArgumentException("The gateway rejected the SAM login. Check the gateway account in the TRUE workbook.");
+                    throw new IllegalArgumentException("The gateway rejected the SAM-BB login. Check Bot Settings - SAM-BB, or the TRUE workbook if no local account is saved.");
                 }
                 if (result.isSuccess()) {
                     return rememberCllsCredentials(currentUsername, currentPassword);

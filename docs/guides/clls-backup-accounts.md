@@ -4,7 +4,7 @@
 
 In 1.2.43 and later, open **Bot Settings - TRUE CLLS Backups**. Enter the node username and password in any of the five numbered slots, then select **Save**. Earlier slots have priority. To keep a saved account, leave its password blank. Enter both values when changing the username. To clear a slot, select **Remove** on that row and then **Save**.
 
-The Windows collector reads these pairs from the local `launcher-data/true-clls-credentials.properties` file. Auto Update preserves it. The primary CLLS login is configured as before. Run uses the gateway account from the TRUE workbook or the valid account already saved on this PC.
+The Windows collector reads these pairs from the local `launcher-data/true-clls-credentials.properties` file. Auto Update preserves it. The primary CLLS login is configured as before. On Windows, choose **Bot Settings - SAM-BB** to save the gateway username and password. Run uses this pair even when the TRUE workbook contains another login. Clearing the local SAM-BB account restores the workbook login.
 
 ## TrueLogs and scheduled collection
 

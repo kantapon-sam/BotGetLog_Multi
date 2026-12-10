@@ -31,17 +31,32 @@ public final class TrueGatewaySettingsRegression {
         check(book, "sample-user", "sample-backup-secret");
         write(book, "sample-user", "");
         check(book, "sample-user", "sample-backup-secret");
+        boolean windows = System.getProperty("os.name", "").startsWith("Windows");
         write(book, "", "sample-sheet-password");
-        check(book, "sample-user", "sample-sheet-password");
+        check(book, "sample-user", windows ? "sample-backup-secret" : "sample-sheet-password");
         write(book, "different-user", "");
-        expectMissing(book);
+        if (windows) check(book, "sample-user", "sample-backup-secret");
+        else expectMissing(book);
         write(book, "different-user", "sample-primary");
-        check(book, "different-user", "sample-primary");
+        check(book, windows ? "sample-user" : "different-user", windows ? "sample-backup-secret" : "sample-primary");
+        TrueCllsCredentialStore.StoredCredential local = TrueGatewaySettings.resolve(store, "excel-user", "excel-password", true);
+        if (!"sample-user".equals(local.username) || !"sample-backup-secret".equals(local.password))
+            throw new AssertionError("Windows must select the entire SAM-BB pair");
+        TrueCllsCredentialStore.StoredCredential scheduled = TrueGatewaySettings.resolve(store, "excel-user", "excel-password", false);
+        if (!"excel-user".equals(scheduled.username) || !"excel-password".equals(scheduled.password))
+            throw new AssertionError("Scheduled workbook precedence changed");
+        Files.write(store.toPath(), "username=incomplete".getBytes(StandardCharsets.UTF_8));
+        try {
+            TrueGatewaySettings.resolve(store, "excel-user", "excel-password", true);
+            throw new AssertionError("Incomplete SAM-BB account silently used workbook credentials");
+        } catch (IllegalArgumentException expected) {
+            if (!expected.getMessage().contains("SAM-BB")) throw expected;
+        }
         Files.delete(store.toPath());
         check(book, "different-user", "sample-primary");
         write(book, "", "");
         expectMissing(book);
-        System.out.println("TRUE gateway settings, primary precedence, encryption and clear passed.");
+        System.out.println("SAM-BB and workbook precedence, encryption, incomplete profile and clear passed.");
     }
 
     private static void check(File book, String user, String password) throws Exception {
