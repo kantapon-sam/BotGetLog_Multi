@@ -1021,10 +1021,6 @@ public class BotGetLog_TrueCorp {
         return servers;
     }
 
-    private static final class GatewayAccountRequired extends IllegalArgumentException {
-        GatewayAccountRequired(String message) { super(message); }
-    }
-
     private static CachedSettings loadSettingsFromSheet(Sheet sheet) {
         return loadSettingsFromSheet(sheet, TrueGatewaySettings.storeFile());
     }
@@ -1063,7 +1059,7 @@ public class BotGetLog_TrueCorp {
             if (userServer.isEmpty()) userServer = fallback.username;
             if (pwServer.isEmpty() && userServer.equals(fallback.username)) pwServer = fallback.password;
             if (userServer.isEmpty() || pwServer.isEmpty()) {
-                throw new GatewayAccountRequired("Set the TRUE gateway username and password in the workbook or in Bot Settings - TRUE Gateway.");
+                throw new IllegalArgumentException("Missing gateway login. Check gatewayUsername and gatewayPassword in the TRUE workbook.");
             }
         }
 
@@ -1408,25 +1404,12 @@ public class BotGetLog_TrueCorp {
 
     private static CachedSettings startupSettings(Sheet sheet, CredentialInput primary,
             List<ValidationTarget> targets, boolean desktop) {
-        while (true) {
-            try {
-                CachedSettings settings = loadSettingsFromSheet(sheet);
-                CredentialInput clls = promptForValidatedCllsCredentials(settings.server, settings.userServer,
-                        settings.pwServer, primary.username, primary.password, targets, desktop);
-                if (clls == null) return null;
-                return new CachedSettings(settings.gatewayServers, settings.userServer, settings.pwServer,
-                        clls.username, clls.password, settings.userL2, settings.pwL2);
-            } catch (GatewayAccountRequired problem) {
-                if (!desktop) throw problem;
-                Map<String, String> values = readSettingValues(sheet);
-                String user = firstSettingValue(values, "gatewayUsername", "sshUsername", "userServer");
-                String pass = firstSettingValue(values, "gatewayPassword", "sshPassword", "pwServer");
-                if (!pass.isEmpty() && !user.isEmpty())
-                    throw new IllegalArgumentException("Check the SAM gateway account in the TRUE workbook.");
-                realOut.println("[GATEWAY] " + problem.getMessage());
-                if (!TrueGatewaySettings.edit(null, user, "Enter the SAM gateway account to continue this run.")) return null;
-            }
-        }
+        CachedSettings settings = loadSettingsFromSheet(sheet);
+        CredentialInput clls = promptForValidatedCllsCredentials(settings.server, settings.userServer,
+                settings.pwServer, primary.username, primary.password, targets, desktop);
+        if (clls == null) return null;
+        return new CachedSettings(settings.gatewayServers, settings.userServer, settings.pwServer,
+                clls.username, clls.password, settings.userL2, settings.pwL2);
     }
 
     private static CredentialInput promptForValidatedCllsCredentials(
@@ -1518,7 +1501,7 @@ public class BotGetLog_TrueCorp {
                 }
 
                 if (desktop && result.status == Telnet_Multi.LoginValidationResult.Status.GATEWAY_REJECTED) {
-                    throw new GatewayAccountRequired(result.message);
+                    throw new IllegalArgumentException("The gateway rejected the SAM login. Check the gateway account in the TRUE workbook.");
                 }
                 if (result.isSuccess()) {
                     return rememberCllsCredentials(currentUsername, currentPassword);

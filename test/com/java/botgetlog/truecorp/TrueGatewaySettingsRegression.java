@@ -56,7 +56,7 @@ public final class TrueGatewaySettingsRegression {
 
     private static void expectMissing(File book) throws Exception {
         try { read(book); } catch (IllegalArgumentException expected) {
-            if (expected.getMessage().contains("Bot Settings - TRUE Gateway")) return;
+            if (expected.getMessage().contains("gatewayUsername and gatewayPassword")) return;
             throw expected;
         }
         throw new AssertionError("Missing or mismatched gateway account accepted");
