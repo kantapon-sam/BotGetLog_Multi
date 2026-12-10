@@ -52,7 +52,7 @@ public final class ReleaseInstallRegression {
         }
         Path history = target.resolve("_output/Total_Log/keep.txt");
         Path prefs = target.resolve("launcher-data/preferences.properties");
-        for (Path p : new Path[]{history, prefs}) {
+        for (Path p : new Path[]{history, prefs, prefs.resolveSibling("true-gateway.properties")}) {
             Files.createDirectories(p.getParent());
             Files.write(p, "KEEP-USER-FILE".getBytes(StandardCharsets.UTF_8));
         }
@@ -126,7 +126,7 @@ public final class ReleaseInstallRegression {
             require("show version".equals(commands.getRow(2).getCell(juniper).toString()), "Existing users did not receive show version");
             require("quit".equals(commands.getRow(9).getCell(juniper).toString()), "Complete Juniper command sequence lost");
         }
-        for (Path p : new Path[]{history, prefs})
+        for (Path p : new Path[]{history, prefs, prefs.resolveSibling("true-gateway.properties")})
             require("KEEP-USER-FILE".equals(new String(Files.readAllBytes(p), StandardCharsets.UTF_8)), "User file changed: " + p);
         require(java.util.Arrays.equals(encryptedBefore, Files.readAllBytes(prefs.getParent().resolve("device-enable.enc"))), "Enable settings replaced");
         require(java.util.Arrays.equals(keyBefore, Files.readAllBytes(prefs.getParent().resolve("device-enable.key"))), "Enable encryption key replaced");

@@ -149,14 +149,14 @@ final class TrueCllsCredentialStore {
         }
     }
 
-    private static boolean writeProperties(File storeFile, Properties properties) {
+    static boolean writeProperties(File storeFile, Properties properties) {
         Path temporary = null;
         try {
             Path target = storeFile.toPath().toAbsolutePath();
             Files.createDirectories(target.getParent());
             temporary = Files.createTempFile(target.getParent(), ".true-clls-", ".tmp");
             try (FileOutputStream output = new FileOutputStream(temporary.toFile())) {
-                properties.store(output, "TRUE CLLS credentials. Password is encrypted for this Windows user/machine.");
+                properties.store(output, "Local TRUE credentials");
                 output.getChannel().force(true);
             }
             try { Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
@@ -165,7 +165,7 @@ final class TrueCllsCredentialStore {
             }
             return true;
         } catch (Exception e) {
-            System.out.println("[WARN] Cannot save TRUE CLLS credentials.");
+            System.out.println("[WARN] Cannot save local TRUE credentials.");
             return false;
         } finally {
             if (temporary != null) try { Files.deleteIfExists(temporary); } catch (Exception ignored) { }
@@ -194,7 +194,7 @@ final class TrueCllsCredentialStore {
         return properties;
     }
 
-    private static String encryptPassword(String plainText) {
+    static String encryptPassword(String plainText) {
         try {
             byte[] salt = new byte[SALT_BYTES];
             byte[] iv = new byte[IV_BYTES];
@@ -210,12 +210,12 @@ final class TrueCllsCredentialStore {
                     + Base64.getEncoder().encodeToString(iv) + ":"
                     + Base64.getEncoder().encodeToString(encrypted);
         } catch (Exception e) {
-            System.out.println("[WARN] Cannot encrypt TRUE CLLS password: " + e.getMessage());
+            System.out.println("[WARN] Cannot encrypt the local password: " + e.getMessage());
             return "";
         }
     }
 
-    private static String decryptPassword(String encryptedValue) {
+    static String decryptPassword(String encryptedValue) {
         String value = safeValue(encryptedValue);
         if (value.isEmpty()) {
             return "";
@@ -236,7 +236,7 @@ final class TrueCllsCredentialStore {
             byte[] decrypted = cipher.doFinal(encrypted);
             return new String(decrypted, "UTF-8");
         } catch (Exception e) {
-            System.out.println("[WARN] Cannot decrypt TRUE CLLS password. Please re-enter it.");
+            System.out.println("[WARN] Cannot decrypt the local password. Please re-enter it.");
             return "";
         }
     }

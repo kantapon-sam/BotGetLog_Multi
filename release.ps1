@@ -401,6 +401,20 @@ function Assert-RequiredReleaseArtifacts {
         $missingList = $missingArtifacts -join ", "
         throw "Release package is incomplete. Missing required dist artifacts: $missingList"
     }
+    foreach ($artifact in Get-ChildItem -LiteralPath $distDir -File -Recurse -Force) {
+        $relative = $artifact.FullName.Substring($distDir.Length + 1)
+        if ($requiredArtifacts -notcontains $relative) {
+            throw "Unexpected file in release dist. Build a clean dist before packaging."
+        }
+    }
+    foreach ($name in @("NEW_Site.csv", "UserInterface_Input.xlsx")) {
+        $template = Join-Path $ProjectRoot "defaults/release/$name"
+        $packaged = Join-Path $distDir "defaults/$name"
+        if ((Get-FileHash -LiteralPath $template).Hash -ne (Get-FileHash -LiteralPath $packaged).Hash) {
+            throw "The packaged $name must match the clean release template."
+        }
+    }
+
 }
 
 function New-ReleaseZip {

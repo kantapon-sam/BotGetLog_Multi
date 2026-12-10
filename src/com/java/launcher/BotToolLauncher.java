@@ -68,9 +68,9 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.41: Huawei node logins answer N to the optional password change question and
-    // continue to the device prompt. Devices that go straight to their prompt continue immediately.
-    private static final String FALLBACK_VERSION = "1.2.41";
+    // Version 1.2.42: Auto Add supports short CPE site names. Windows users can save a local TRUE
+    // gateway fallback.
+    private static final String FALLBACK_VERSION = "1.2.42";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";
@@ -268,6 +268,10 @@ public class BotToolLauncher {
         styleSecondaryButton(privilegeSettings);
         privilegeSettings.addActionListener(e -> DevicePrivilegeDialog.showDialog(frame));
         actionButtonsPanel.add(privilegeSettings);
+        JButton gatewaySettings = new LauncherButton("Bot Settings - TRUE Gateway");
+        styleSecondaryButton(gatewaySettings);
+        gatewaySettings.addActionListener(e -> com.java.botgetlog.truecorp.TrueGatewaySettings.showDialog(frame));
+        actionButtonsPanel.add(gatewaySettings);
         actionButtonsPanel.add(resetButton);
         actionButtonsPanel.add(exitButton);
 

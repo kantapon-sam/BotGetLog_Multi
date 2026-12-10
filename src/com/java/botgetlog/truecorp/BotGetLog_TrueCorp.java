@@ -333,10 +333,11 @@ public class BotGetLog_TrueCorp {
     private static final int GATEWAY_TELNET_PORT = 23;
     private static final String DEFAULT_CLLS_VALIDATION_DEVICE = "CLLS validation node";
     private static final String DEFAULT_CLLS_VALIDATION_CMDSET = "HW-VALIDATION";
-    private static final String DEFAULT_GATEWAY_USERNAME = "kantap4";
-    private static final String DEFAULT_GATEWAY_PASSWORD = "kan84477";
     private static final DataFormatter EXCEL_FORMATTER = createExcelFormatter();
     static final String CMDSET_SHEET = "cmdSet";
+    // Existing TrueLogs workers read this field when the scheduled workbook omits the gateway username.
+    private static final String DEFAULT_GATEWAY_USERNAME = TrueGatewaySettings.savedUsername();
+
     static final String TRUE_SETTING_SHEET = "_setting_TRUE";
     static final String TRUE_DEVICE_SHEET = "deviceList_TRUE";
     private static final String LEGACY_SETTING_SHEET = "_setting";
@@ -1021,6 +1022,10 @@ public class BotGetLog_TrueCorp {
     }
 
     private static CachedSettings loadSettingsFromSheet(Sheet sheet) {
+        return loadSettingsFromSheet(sheet, TrueGatewaySettings.storeFile());
+    }
+
+    private static CachedSettings loadSettingsFromSheet(Sheet sheet, File gatewayStore) {
         if (sheet == null) {
             throw new IllegalArgumentException("Missing '" + TRUE_SETTING_SHEET + "' sheet.");
         }
@@ -1049,13 +1054,13 @@ public class BotGetLog_TrueCorp {
         String userL2 = firstSettingValue(settings, "L2Username", "userL2");
         String pwL2 = firstSettingValue(settings, "L2Password", "pwL2");
 
-        if (userServer.isEmpty()) {
-            userServer = DEFAULT_GATEWAY_USERNAME;
-            System.out.println("[INFO] Default gatewayUsername applied: " + userServer);
-        }
-        if (pwServer.isEmpty()) {
-            pwServer = DEFAULT_GATEWAY_PASSWORD;
-            System.out.println("[INFO] Default gatewayPassword applied: ********");
+        if (userServer.isEmpty() || pwServer.isEmpty()) {
+            TrueCllsCredentialStore.StoredCredential fallback = TrueGatewaySettings.load(gatewayStore);
+            if (userServer.isEmpty()) userServer = fallback.username;
+            if (pwServer.isEmpty() && userServer.equals(fallback.username)) pwServer = fallback.password;
+            if (userServer.isEmpty() || pwServer.isEmpty()) {
+                throw new IllegalArgumentException("Set the TRUE gateway username and password in the workbook or in Bot Settings - TRUE Gateway.");
+            }
         }
 
         return new CachedSettings(gatewayServers, userServer, pwServer, userCLLS, pwCLLS, userL2, pwL2);
@@ -1074,7 +1079,8 @@ public class BotGetLog_TrueCorp {
         CachedSettings settings;
         try (Workbook workbook = openWorkbookReadOnly(workbookFile)) {
             Sheet settingSheet = getSheetAny(workbook, TRUE_SETTING_SHEET, LEGACY_SETTING_SHEET);
-            settings = loadSettingsFromSheet(settingSheet);
+            settings = loadSettingsFromSheet(settingSheet, TrueGatewaySettings.storeFile(
+                    new File(workbookFile.getAbsoluteFile().getParentFile(), "launcher-data")));
         }
         return new LiveProbeConfig(settings.gatewayServers, settings.userServer,
                 settings.pwServer, primary.isComplete() ? primary.username : settings.userCLLS,

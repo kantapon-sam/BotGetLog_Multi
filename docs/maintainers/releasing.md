@@ -19,7 +19,7 @@ Scheduled-Bot deployment is a separate activation step when included in the task
    verify or publish GitHub release assets.
 3. Check package layout, JAR versions, required libraries and SHA-256 sums.
    Exclude operational workbooks, credentials, logs and local evidence. Keep
-   release binaries in release storage, not Git source commits.
+   release binaries in release storage, not Git source commits. The build sources the empty workbook and site list from `defaults/release/`. The release script checks both packaged templates against those files.
 4. Commit the validated source, fetch and preserve remote changes, then publish
    through a normal fast-forward-safe push. Tag the exact source used for the
    release. Do not move a published tag or replace an existing version's assets.
