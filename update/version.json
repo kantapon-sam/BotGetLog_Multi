@@ -1,6 +1,6 @@
 {
-  "version": "1.2.41",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.41/BotGetLog_Multi-dist-1.2.41.zip",
-  "sha256": "f0b97043defc7ea076ede1f2ebcc3d7070b74b3674bc13cfe952917f46159a17",
-  "notes": "Released 1.2.41: Huawei node logins answer N to the optional password change question and continue to the device prompt. Devices that go straight to their prompt continue immediately."
+  "version": "1.2.42",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.42/BotGetLog_Multi-dist-1.2.42.zip",
+  "sha256": "6c47a2662f211650313f59d141f08401a49ccc61cad7be7283466b6a7e32327a",
+  "notes": "Released 1.2.42: Auto Add supports short CPE site names. Windows users can save a local TRUE gateway fallback."
 }
