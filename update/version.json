@@ -1,6 +1,6 @@
 {
-  "version": "1.2.42",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.42/BotGetLog_Multi-dist-1.2.42.zip",
-  "sha256": "6c47a2662f211650313f59d141f08401a49ccc61cad7be7283466b6a7e32327a",
-  "notes": "Released 1.2.42: Auto Add supports short CPE site names. Windows users can save a local TRUE gateway fallback."
+  "version": "1.2.43",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.43/BotGetLog_Multi-dist-1.2.43.zip",
+  "sha256": "23c71f7d8539f284a15e7e0736306ca9090b6c26ef420f7fe98f106c1c2547f8",
+  "notes": "Released 1.2.43: Configure up to five local TRUE CLLS backup accounts on Windows."
 }
