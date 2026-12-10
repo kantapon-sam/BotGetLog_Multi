@@ -9,7 +9,7 @@ public final class DiscoveryPeer {
     private static final Pattern ADDRESS = Pattern.compile("(?<![0-9.])(?:[0-9]{1,3}\\.){3}[0-9]{1,3}(?![0-9.])");
     private static final Pattern NUMBERED = Pattern.compile("^(RN|PN|DN|AN|AGN)-([A-Z]{2,5}[0-9]{3,5})-([0-9]+)(?:_|$)");
     private static final Pattern SHORT_SITE_DESTINATION = Pattern.compile(
-            "^(?:TO[_ -])?(?:CPE[-_])?([A-Z]{3}[0-9]{4})(?:[_ ]|$)", Pattern.CASE_INSENSITIVE);
+            "^(?:TO[_ -])?(?:CPE[-_])?([A-Z]{3,4}[0-9]{3,4})(?:[_ ]|$)", Pattern.CASE_INSENSITIVE);
 
     /** A short site code needs an explicit live peer and the destination label on that port. */
     public static boolean confirmsShortSite(String neighbor, String description, String state) {

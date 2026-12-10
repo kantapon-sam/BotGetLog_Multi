@@ -197,6 +197,13 @@ public final class TrueLinkOpticalInputUpdaterRegression {
                     "10.150.1.1,To_CPE-BKE9304_H950C_10.150.1.2,BKE9304,UP",
                     "10.150.1.1,To_BKE9305_HW_10.150.1.3,BKE9305,up",
                     "10.150.1.1,To_CPE_BKE9314_H950C_10.150.1.6,BKE9314,UP",
+                    "10.150.1.1,To_CPE-PTTA100_H910C-A_10.150.1.8,PTTA100,UP",
+                    "10.150.1.1,To_CPE-PTTA100_H910C-A_10.150.1.8,CPE-PTTA092,UP",
+                    "10.150.1.1,To_CPE-PTTA101_H910C-A_10.150.1.9,CPE-PTTA101,UP",
+                    "10.150.1.1,To_ABC123_HW_10.150.1.10,ABC123,UP",
+                    "10.150.1.1,To_CPE_ABCD1234_HW_10.150.1.11,ABCD1234,UP",
+                    "10.150.1.1,To_ABCDE123_HW_10.150.1.12,ABCDE123,UP",
+                    "10.150.1.1,To_ABCD12345_HW_10.150.1.13,ABCD12345,UP",
                     "10.150.1.1,To_CPE_BKE93150_H950C_10.150.1.7,BKE9315,UP",
                     "10.150.1.1,To_BKE9306_EXTRA_10.150.1.4,BKE9306,DOWN",
                     "10.150.1.1,To_BKE93070_10.150.1.4,BKE9307,UP",
@@ -206,7 +213,7 @@ public final class TrueLinkOpticalInputUpdaterRegression {
                     "10.150.1.1,To_BKE9311_10.207.1.4,BKE9311,UP",
                     "10.150.1.1,To_OTHER0001_BKE9312_10.150.1.4,BKE9312,UP",
                     ",To_BKE9313_10.150.1.4,BKE9313,UP"), StandardCharsets.UTF_8);
-            assertEquals("BKE9304|BKE9305|BKE9314", String.join("|",
+            assertEquals("CPE-PTTA101|BKE9304|BKE9305|BKE9314|PTTA100|ABC123|ABCD1234", String.join("|",
                     TrueLinkOpticalInputUpdater.readDiscoveredDeviceNamesForTesting(file.toFile())));
         } finally {
             Files.deleteIfExists(file);
