@@ -922,6 +922,7 @@ public class Telnet_Multi {
         public enum Status {
             SUCCESS,
             INVALID_CREDENTIALS,
+            GATEWAY_REJECTED,
             RETRYABLE_FAILURE
         }
 
@@ -943,6 +944,19 @@ public class Telnet_Multi {
 
         public static LoginValidationResult retryableFailure(String message) {
             return new LoginValidationResult(Status.RETRYABLE_FAILURE, message);
+        }
+
+        static LoginValidationResult fromGatewaySshFailure(JSchException error, String target) {
+            // SSH negotiation wraps every transport failure. Only a real authentication rejection
+            // from the SSH library identifies a bad gateway account.
+            for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+                String message = safeTrim(cause.getMessage()).toLowerCase(Locale.ROOT);
+                if (cause instanceof JSchException && (message.startsWith("auth fail")
+                        || message.startsWith("userauth fail") || message.startsWith("too many authentication failures"))) {
+                    return new LoginValidationResult(Status.GATEWAY_REJECTED, "The SSH gateway rejected the SAM login.");
+                }
+            }
+            return retryableFailure("Gateway SSH connection failed while validating " + target + ".");
         }
 
         public boolean isSuccess() {
@@ -1423,8 +1437,7 @@ public class Telnet_Multi {
             } catch (ConnectException e) {
                 return LoginValidationResult.retryableFailure("Could not connect to the gateway while validating " + target + ".");
             } catch (JSchException e) {
-                return LoginValidationResult.retryableFailure("Gateway SSH login failed while validating "
-                        + target + ": " + summarizeGatewayAttemptError(e));
+                return LoginValidationResult.fromGatewaySshFailure(e, target);
             } catch (java.net.SocketTimeoutException e) {
                 return LoginValidationResult.retryableFailure("Timed out while validating " + target + ".");
             } catch (Exception e) {

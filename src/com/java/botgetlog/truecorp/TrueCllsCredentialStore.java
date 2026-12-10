@@ -4,6 +4,10 @@ import com.java.shared.AppMetadata;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +19,7 @@ import java.util.Base64;
 import java.util.Properties;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.IvParameterSpec;
@@ -85,7 +90,7 @@ final class TrueCllsCredentialStore {
     static List<CllsFallback.Credential> loadBackups(Properties properties) {
         List<CllsFallback.Credential> result = new ArrayList<>();
         for (int slot = 1; slot <= CllsFallback.MAX_BACKUPS; slot++) {
-            String prefix = "clls.backup." + slot + ".";
+            String prefix = backupPrefix(slot);
             String username = properties.getProperty(prefix + "username", "").trim();
             String encoded = properties.getProperty(prefix + "password", "").trim();
             if (username.isEmpty() && encoded.isEmpty()) continue;
@@ -100,53 +105,88 @@ final class TrueCllsCredentialStore {
         return save(getStoreFile(), username, password);
     }
 
-    static synchronized boolean save(File storeFile, String username, String password) {
-        String safeUsername = safeValue(username);
-        String safePassword = safeValue(password);
-        if (safeUsername.isEmpty() || safePassword.isEmpty()) {
-            return false;
-        }
-
-        String encryptedPassword = encryptPassword(safePassword);
-        if (encryptedPassword.isEmpty()) {
-            return false;
-        }
-
-        // A primary-only desktop/CLI save must retain configured optional backups.
-        Properties properties = loadForUpdate(storeFile);
-        if (properties == null) return false;
-        properties.setProperty(KEY_USERNAME, safeUsername);
-        properties.setProperty(KEY_PASSWORD, encryptedPassword);
-        return writeProperties(storeFile, properties);
+    static boolean save(File storeFile, String username, String password) {
+        return saveAccount(storeFile, "clls.", safeValue(username), safeValue(password));
     }
 
     static boolean saveBackup(int slot, String username, String password) {
         return saveBackup(getStoreFile(), slot, username, password);
     }
 
-    static synchronized boolean saveBackup(File storeFile, int slot, String username, String password) {
+    static boolean saveBackup(File storeFile, int slot, String username, String password) {
         CllsFallback.Credential credential = new CllsFallback.Credential(slot, username, password);
-        if (!credential.complete()) return false;
-        Properties properties = loadForUpdate(storeFile);
-        if (properties == null) return false;
-        String encrypted = encryptPassword(credential.password);
-        if (encrypted.isEmpty()) return false;
-        String prefix = "clls.backup." + slot + ".";
-        properties.setProperty(prefix + "username", credential.username);
-        properties.setProperty(prefix + "password", encrypted);
-        return writeProperties(storeFile, properties);
+        return credential.complete() && saveAccount(storeFile, backupPrefix(slot), credential.username, credential.password);
     }
 
-    private static Properties loadForUpdate(File storeFile) {
-        Properties properties = new Properties();
-        if (!storeFile.exists()) return properties;
-        try (FileInputStream input = new FileInputStream(storeFile)) {
-            properties.load(input);
-            return properties;
-        } catch (Exception error) {
-            System.out.println("[WARN] Existing CLLS credentials could not be read; settings were not changed.");
-            return null;
+    static String backupPrefix(int slot) {
+        if (slot < 1 || slot > CllsFallback.MAX_BACKUPS) throw new IllegalArgumentException("Invalid CLLS backup slot.");
+        return "clls.backup." + slot + ".";
+    }
+
+    private static boolean saveAccount(File file, String prefix, String username, String password) {
+        if (username.isEmpty() || password.isEmpty()) return false;
+        try {
+            updateStore(file, properties -> setAccount(properties, prefix, username, password));
+            return true;
+        } catch (IOException unavailable) {
+            return false;
         }
+    }
+
+    private static void setAccount(Properties properties, String prefix, String username, String password) throws IOException {
+        String encrypted = encryptPassword(password);
+        if (encrypted.isEmpty()) throw new IOException("Could not encrypt the account password.");
+        properties.setProperty(prefix + "username", username);
+        properties.setProperty(prefix + "password", encrypted);
+    }
+
+    static Properties readForEdit(File file) throws IOException {
+        Properties properties = new Properties();
+        if (Files.notExists(file.toPath())) return properties;
+        try (FileInputStream input = new FileInputStream(file)) {
+            properties.load(input);
+        } catch (IllegalArgumentException malformed) {
+            throw new IOException("The local CLLS account file is unreadable.", malformed);
+        }
+        return properties;
+    }
+
+    private interface CredentialUpdate {
+        void apply(Properties properties) throws IOException;
+    }
+
+    private static synchronized void updateStore(File file, CredentialUpdate change) throws IOException {
+        Path target = file.toPath().toAbsolutePath();
+        Files.createDirectories(target.getParent());
+        Path lockFile = target.resolveSibling(target.getFileName() + ".lock");
+        try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                FileLock lock = channel.lock()) {
+            Properties properties = readForEdit(file);
+            change.apply(properties);
+            if (!writeProperties(file, properties)) throw new IOException("Could not save the local CLLS accounts.");
+        }
+    }
+
+    static void saveBackupChanges(File file, Properties original, List<CllsFallback.Credential> edits) throws IOException {
+        if (edits.isEmpty()) return;
+        updateStore(file, properties -> {
+            for (CllsFallback.Credential edit : edits) {
+                String prefix = backupPrefix(edit.slot);
+                String userKey = prefix + "username";
+                String passwordKey = prefix + "password";
+                if (!Objects.equals(original.getProperty(userKey), properties.getProperty(userKey))
+                        || !Objects.equals(original.getProperty(passwordKey), properties.getProperty(passwordKey))) {
+                    throw new IOException("Backup " + edit.slot + " changed. Reopen the settings and try again.");
+                }
+                if (edit.username.isEmpty() && edit.password.isEmpty()) {
+                    properties.remove(userKey);
+                    properties.remove(passwordKey);
+                } else {
+                    if (!edit.complete()) throw new IllegalArgumentException("Enter a username and password for Backup " + edit.slot + ".");
+                    setAccount(properties, prefix, edit.username, edit.password);
+                }
+            }
+        });
     }
 
     static boolean writeProperties(File storeFile, Properties properties) {

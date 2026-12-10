@@ -7,6 +7,7 @@
 
 ## รุ่นปัจจุบัน
 
+- [1.2.43](release-1.2.43.md) — ตั้งชื่อผู้ใช้และรหัสผ่าน CLLS สำรองบน Windows ได้ 5 บัญชี
 - [1.2.42](release-1.2.42.md) — Auto Add รองรับชื่อไซต์ CPE ที่ขึ้นต้นด้วยตัวอักษร 3 หรือ 4 ตัว เช่น PTTA100 และเพิ่มการตั้งค่าบัญชี Gateway สำรองบน Windows
 - [1.2.41](release-1.2.41.md) — ตอบคำถามเปลี่ยนรหัสผ่านของ Huawei และตรวจ prompt ก่อนเก็บข้อมูล
 - [1.2.40](release-1.2.40.md) — TRUE Auto-add IP ranges and LLDP rediscovery.

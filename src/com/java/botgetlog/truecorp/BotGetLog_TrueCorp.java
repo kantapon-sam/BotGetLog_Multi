@@ -1021,6 +1021,10 @@ public class BotGetLog_TrueCorp {
         return servers;
     }
 
+    private static final class GatewayAccountRequired extends IllegalArgumentException {
+        GatewayAccountRequired(String message) { super(message); }
+    }
+
     private static CachedSettings loadSettingsFromSheet(Sheet sheet) {
         return loadSettingsFromSheet(sheet, TrueGatewaySettings.storeFile());
     }
@@ -1059,7 +1063,7 @@ public class BotGetLog_TrueCorp {
             if (userServer.isEmpty()) userServer = fallback.username;
             if (pwServer.isEmpty() && userServer.equals(fallback.username)) pwServer = fallback.password;
             if (userServer.isEmpty() || pwServer.isEmpty()) {
-                throw new IllegalArgumentException("Set the TRUE gateway username and password in the workbook or in Bot Settings - TRUE Gateway.");
+                throw new GatewayAccountRequired("Set the TRUE gateway username and password in the workbook or in Bot Settings - TRUE Gateway.");
             }
         }
 
@@ -1402,6 +1406,29 @@ public class BotGetLog_TrueCorp {
         return WorkbookFactory.create(new BufferedInputStream(new FileInputStream(excelFile)));
     }
 
+    private static CachedSettings startupSettings(Sheet sheet, CredentialInput primary,
+            List<ValidationTarget> targets, boolean desktop) {
+        while (true) {
+            try {
+                CachedSettings settings = loadSettingsFromSheet(sheet);
+                CredentialInput clls = promptForValidatedCllsCredentials(settings.server, settings.userServer,
+                        settings.pwServer, primary.username, primary.password, targets, desktop);
+                if (clls == null) return null;
+                return new CachedSettings(settings.gatewayServers, settings.userServer, settings.pwServer,
+                        clls.username, clls.password, settings.userL2, settings.pwL2);
+            } catch (GatewayAccountRequired problem) {
+                if (!desktop) throw problem;
+                Map<String, String> values = readSettingValues(sheet);
+                String user = firstSettingValue(values, "gatewayUsername", "sshUsername", "userServer");
+                String pass = firstSettingValue(values, "gatewayPassword", "sshPassword", "pwServer");
+                if (!pass.isEmpty() && !user.isEmpty())
+                    throw new IllegalArgumentException("Check the SAM gateway account in the TRUE workbook.");
+                realOut.println("[GATEWAY] " + problem.getMessage());
+                if (!TrueGatewaySettings.edit(null, user, "Enter the SAM gateway account to continue this run.")) return null;
+            }
+        }
+    }
+
     private static CredentialInput promptForValidatedCllsCredentials(
             String server,
             String userServer,
@@ -1409,6 +1436,18 @@ public class BotGetLog_TrueCorp {
             String initialUsername,
             String initialPassword,
             List<ValidationTarget> validationTargets) {
+
+        return promptForValidatedCllsCredentials(server, userServer, pwServer, initialUsername, initialPassword,
+                validationTargets, false);
+    }
+
+    private static CredentialInput promptForValidatedCllsCredentials(
+            String server,
+            String userServer,
+            String pwServer,
+            String initialUsername,
+            String initialPassword,
+            List<ValidationTarget> validationTargets, boolean desktop) {
 
         String currentUsername = safeValue(initialUsername);
         String currentPassword = safeValue(initialPassword);
@@ -1478,6 +1517,9 @@ public class BotGetLog_TrueCorp {
                     return null;
                 }
 
+                if (desktop && result.status == Telnet_Multi.LoginValidationResult.Status.GATEWAY_REJECTED) {
+                    throw new GatewayAccountRequired(result.message);
+                }
                 if (result.isSuccess()) {
                     return rememberCllsCredentials(currentUsername, currentPassword);
                 }
@@ -1758,9 +1800,14 @@ public class BotGetLog_TrueCorp {
                     Sheet sheet = workbook.getSheetAt(i);
 
                     if (trueSettingSheetName.equals(sheet.getSheetName())) {
+                        List<ValidationTarget> validationTargets = shouldSkipCllsValidation(args)
+                                ? Collections.<ValidationTarget>emptyList() : collectValidationTargets(null);
+                        if (validationTargets.isEmpty()) realOut.println("[WARN] TRUE CLLS pre-validation skipped.");
+                        boolean desktop = !headlessAutoRun && !java.awt.GraphicsEnvironment.isHeadless()
+                                && System.getProperty("os.name", "").startsWith("Windows");
                         CachedSettings loadedSettings;
                         try {
-                            loadedSettings = loadSettingsFromSheet(sheet);
+                            loadedSettings = startupSettings(sheet, startupCllsCredentials, validationTargets, desktop);
                         } catch (IllegalArgumentException e) {
                             if (headlessAutoRun) {
                                 realOut.println("[ERROR] " + e.getMessage());
@@ -1770,7 +1817,11 @@ public class BotGetLog_TrueCorp {
                             }
                             return;
                         }
-
+                        if (loadedSettings == null) {
+                            realOut.println("[INFO] TRUE startup cancelled during login validation.");
+                            requestImmediateShutdown("TRUE login validation cancelled", 0);
+                            return;
+                        }
                         server = loadedSettings.server;
                         gatewayServers = loadedSettings.gatewayServers;
                         User_server = loadedSettings.userServer;
@@ -1779,28 +1830,6 @@ public class BotGetLog_TrueCorp {
                         PW_CLLS = loadedSettings.pwCLLS;
                         User_L2 = loadedSettings.userL2;
                         PW_L2 = loadedSettings.pwL2;
-                        User_CLLS = startupCllsCredentials.username;
-                        PW_CLLS = startupCllsCredentials.password;
-
-//  CLLS credentials
-                        List<ValidationTarget> validationTargets = shouldSkipCllsValidation(args)
-                                ? Collections.<ValidationTarget>emptyList()
-                                : collectValidationTargets(null);
-                        if (validationTargets.isEmpty()) {
-                            realOut.println("[WARN] TRUE CLLS pre-validation skipped.");
-                        }
-                        CredentialInput enteredCredentials = promptForValidatedCllsCredentials(
-                                server, User_server, PW_server,
-                                User_CLLS, PW_CLLS,
-                                validationTargets
-                        );
-                        if (enteredCredentials == null) {
-                            realOut.println("[INFO] TRUE startup cancelled before CLLS validation.");
-                            requestImmediateShutdown("CLLS login validation cancelled", 0);
-                            return;
-                        }
-                        User_CLLS = enteredCredentials.username;
-                        PW_CLLS = enteredCredentials.password;
 
 //   L2:   ()
                         if (User_L2 == null) {

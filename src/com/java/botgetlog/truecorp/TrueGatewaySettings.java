@@ -67,14 +67,19 @@ public final class TrueGatewaySettings {
     }
 
     public static void showDialog(Component parent) {
+        edit(parent, "", "Used when gateway credentials are missing from the TRUE workbook.");
+    }
+
+    static boolean edit(Component parent, String requiredUser, String explanation) {
         final String title = "Bot Settings - TRUE Gateway";
         File file = storeFile();
         try {
             TrueCllsCredentialStore.StoredCredential current = load(file);
-            JTextField username = new JTextField(current.username, 24);
+            JTextField username = new JTextField(requiredUser.isEmpty() ? current.username : requiredUser, 24);
+            username.setEditable(requiredUser.isEmpty());
             JPasswordField password = new JPasswordField(24);
             JPanel form = new JPanel(new GridLayout(0, 1, 0, 4));
-            form.add(new JLabel("Used when gateway credentials are missing from the TRUE workbook."));
+            form.add(new JLabel(explanation));
             form.add(new JLabel("Gateway username"));
             form.add(username);
             form.add(new JLabel(current.isComplete() ? "Gateway password (leave blank to keep)" : "Gateway password"));
@@ -86,15 +91,15 @@ public final class TrueGatewaySettings {
                 if (choice == 1) {
                     if (JOptionPane.showConfirmDialog(parent, "Clear the saved TRUE gateway account?", title,
                             JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) Files.deleteIfExists(file.toPath());
-                    return;
+                    return false;
                 }
-                if (choice != 0) return;
+                if (choice != 0) return false;
                 char[] typed = password.getPassword();
                 try {
                     String user = username.getText().trim();
                     String secret = typed.length == 0 && user.equals(current.username) ? current.password : new String(typed);
                     save(file, user, secret);
-                    return;
+                    return true;
                 } catch (IllegalArgumentException invalid) {
                     JOptionPane.showMessageDialog(parent, invalid.getMessage(), title, JOptionPane.WARNING_MESSAGE);
                 } finally {
@@ -105,6 +110,7 @@ public final class TrueGatewaySettings {
         } catch (IOException | IllegalArgumentException ex) {
             JOptionPane.showMessageDialog(parent, "Unable to access local TRUE gateway settings.", title,
                     JOptionPane.ERROR_MESSAGE);
+            return false;
         }
     }
 }

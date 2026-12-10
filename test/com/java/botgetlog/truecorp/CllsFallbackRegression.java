@@ -217,12 +217,32 @@ public final class CllsFallbackRegression {
             equal(primaryEncrypted, saved.getProperty("clls.password"), "backup setter preserves primary ciphertext");
             equal(properties.getProperty("clls.backup.2.password"), saved.getProperty("clls.backup.2.password"), "backup setter preserves other slots");
             check(!TrueCllsCredentialStore.saveBackup(file.toFile(), 6, "bad", "bad"), "reject sixth slot");
+            Properties original = TrueCllsCredentialStore.readForEdit(file.toFile());
+            TrueCllsCredentialStore.saveBackupChanges(file.toFile(), original, Arrays.asList(
+                    new CllsFallback.Credential(2, "", ""), new CllsFallback.Credential(5, "desktop-five", "five-secret")));
+            Properties edited = TrueCllsCredentialStore.readForEdit(file.toFile());
+            check(!edited.containsKey("clls.backup.2.password") && !edited.containsKey("clls.backup.2.username"), "clear selected pair");
+            equal(primaryEncrypted, edited.getProperty("clls.password"), "desktop preserves primary");
+            equal(original.getProperty("clls.backup.4.password"), edited.getProperty("clls.backup.4.password"), "unmodified slot retained");
+            check(TrueCllsCredentialStore.loadBackups(edited).stream().anyMatch(c -> c.slot == 5 && c.username.equals("desktop-five") && c.password.equals("five-secret")), "collector loads desktop pair");
+            byte[] beforeConflict = Files.readAllBytes(file);
+            try {
+                TrueCllsCredentialStore.saveBackupChanges(file.toFile(), original, Arrays.asList(
+                        new CllsFallback.Credential(4, "", ""), new CllsFallback.Credential(2, "stale", "stale-secret")));
+                throw new AssertionError("stale desktop edit accepted");
+            } catch (IOException expected) {
+                check(Arrays.equals(beforeConflict, Files.readAllBytes(file)), "conflicting desktop batch is atomic");
+            }
             byte[] malformed = "clls.username=before\nclls.backup.1.username=\\uZZZZ\n".getBytes(StandardCharsets.UTF_8);
             Files.write(file, malformed);
             check(!TrueCllsCredentialStore.save(file.toFile(), "new-primary", "new-secret"), "malformed existing store prevents primary overwrite");
             check(!TrueCllsCredentialStore.saveBackup(file.toFile(), 1, "backup", "secret"), "malformed existing store prevents backup overwrite");
             check(Arrays.equals(malformed, Files.readAllBytes(file)), "malformed source remains byte-identical");
-        } finally { Files.deleteIfExists(file); Files.delete(dir); }
+        } finally {
+            Files.deleteIfExists(file.resolveSibling(file.getFileName() + ".lock"));
+            Files.deleteIfExists(file);
+            Files.delete(dir);
+        }
         equal(5, TrueCllsCredentialCli.backupSlot(new String[]{"--backup-slot=5", "--stdin"}), "CLI accepts fifth slot");
         equal(0, TrueCllsCredentialCli.backupSlot(new String[]{"--stdin"}), "legacy primary CLI remains default");
         for (String slot : Arrays.asList("0", "6", "invalid")) {

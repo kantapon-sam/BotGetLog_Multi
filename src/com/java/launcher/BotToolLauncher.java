@@ -68,9 +68,8 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.42: Auto Add supports short CPE site names. Windows users can save a local TRUE
-    // gateway fallback.
-    private static final String FALLBACK_VERSION = "1.2.42";
+    // Version 1.2.43: Configure up to five local TRUE CLLS backup accounts on Windows.
+    private static final String FALLBACK_VERSION = "1.2.43";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";
@@ -272,6 +271,10 @@ public class BotToolLauncher {
         styleSecondaryButton(gatewaySettings);
         gatewaySettings.addActionListener(e -> com.java.botgetlog.truecorp.TrueGatewaySettings.showDialog(frame));
         actionButtonsPanel.add(gatewaySettings);
+        JButton cllsSettings = new LauncherButton("Bot Settings - TRUE CLLS Backups");
+        styleSecondaryButton(cllsSettings);
+        cllsSettings.addActionListener(e -> com.java.botgetlog.truecorp.TrueCllsBackupSettings.showDialog(frame));
+        actionButtonsPanel.add(cllsSettings);
         actionButtonsPanel.add(resetButton);
         actionButtonsPanel.add(exitButton);
 

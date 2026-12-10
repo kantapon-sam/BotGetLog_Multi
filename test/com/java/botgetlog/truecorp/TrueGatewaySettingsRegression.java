@@ -13,6 +13,13 @@ public final class TrueGatewaySettingsRegression {
         // Existing TrueLogs worker versions look up this name in the scheduled Bot at runtime.
         if (BotGetLog_TrueCorp.class.getDeclaredField("DEFAULT_GATEWAY_USERNAME").getType() != String.class)
             throw new AssertionError("Incompatible TrueLogs gateway account lookup");
+        com.jcraft.jsch.JSchException auth = new com.jcraft.jsch.JSchException("Auth fail for methods 'password'");
+        if (Telnet_Multi.LoginValidationResult.fromGatewaySshFailure(
+                new com.jcraft.jsch.JSchException("SSH auth failed for the gateway", auth), "test").status
+                != Telnet_Multi.LoginValidationResult.Status.GATEWAY_REJECTED) throw new AssertionError("Gateway login rejection hidden");
+        if (!Telnet_Multi.LoginValidationResult.fromGatewaySshFailure(
+                new com.jcraft.jsch.JSchException("SSH auth failed for the gateway", new java.net.SocketTimeoutException()), "test")
+                .isRetryableFailure()) throw new AssertionError("Timeout reported as credential rejection");
         Path dir = Files.createTempDirectory("true-gateway-test");
         File store = TrueGatewaySettings.storeFile(dir.resolve("launcher-data").toFile());
         File book = dir.resolve("UserInterface_Input.xlsx").toFile();

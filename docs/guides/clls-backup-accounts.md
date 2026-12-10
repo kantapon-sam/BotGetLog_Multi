@@ -1,5 +1,13 @@
 # Optional CLLS backup accounts — 1.2.38
 
+## Windows launcher
+
+In 1.2.43 and later, open **Bot Settings - TRUE CLLS Backups**. Enter the node username and password in any of the five numbered slots, then select **Save**. Earlier slots have priority. To keep a saved account, leave its password blank. Enter both values when changing the username. To clear a slot, select **Remove** on that row and then **Save**.
+
+The Windows collector reads these pairs from the local `launcher-data/true-clls-credentials.properties` file. Auto Update preserves it. The primary CLLS login is configured as before. The **TRUE Gateway** button manages the gateway login separately.
+
+## TrueLogs and scheduled collection
+
 Version 1.2.38 supports server-enabled TrueLogs fallback to the Control Console's
 saved backup slots. The job always tries its own saved SAM and CLLS login first.
 An explicit node rejection may then try Control backups in slot order, skipping
