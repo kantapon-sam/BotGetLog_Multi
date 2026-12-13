@@ -1,6 +1,6 @@
 {
-  "version": "1.2.45",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.45/BotGetLog_Multi-dist-1.2.45.zip",
-  "sha256": "ff6a5046bd3f79b95e38525b3a1b03923b17f4e67b8844b45ca824834df4bd3f",
-  "notes": "Released 1.2.45: Windows uses the saved SAM-BB gateway account before Excel."
+  "version": "1.2.46",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.46/BotGetLog_Multi-dist-1.2.46.zip",
+  "sha256": "ccfc4e7a025ffbfc84a67b842b34a45c1f095540a2b932c663741bb1b440e746",
+  "notes": "Released 1.2.46: DTAC LLDP Auto follows AG, CO and AC peers using Excel first and DTAC_Database.csv for missing IP addresses."
 }
