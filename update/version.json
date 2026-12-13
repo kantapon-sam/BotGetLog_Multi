@@ -1,6 +1,6 @@
 {
-  "version": "1.2.46",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.46/BotGetLog_Multi-dist-1.2.46.zip",
-  "sha256": "ccfc4e7a025ffbfc84a67b842b34a45c1f095540a2b932c663741bb1b440e746",
-  "notes": "Released 1.2.46: DTAC LLDP Auto follows AG, CO and AC peers using Excel first and DTAC_Database.csv for missing IP addresses."
+  "version": "1.2.47",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.47/BotGetLog_Multi-dist-1.2.47.zip",
+  "sha256": "9f0a3812af312e692e2f1c2d3f4c91c5cfe218abada8724381f7efed26416965",
+  "notes": "Released 1.2.47: DTAC LLDP Auto reuses complete logs from today and collects only missing or incomplete nodes."
 }
