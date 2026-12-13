@@ -1,0 +1,194 @@
+package com.java.botgetlog.dtac;
+
+import com.java.botgetlog.dtac.BotGetLog_DTAC.DeviceTask;
+import com.java.tools.linkoptical.Check_Link_Optical;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Index by device identity once. Row numbers can change between workbook versions. */
+final class DtacLogStore {
+    private static final Pattern FILE = Pattern.compile(
+            "^\\[(\\d+)\\]([0-9.]+)_([A-Za-z0-9_.-]+)_(HW|ZTE)-LLDP-Link_OPTIC_(\\d{4}-\\d{2}-\\d{2})(?:_run\\d+)?\\.txt$");
+    private static final Pattern ANSI = Pattern.compile("\\x1b\\[[;\\d]*[ -/]*[@-~]");
+    private static final Pattern ECHO = Pattern.compile(
+            "^(?:(?:HRP_[MS])?<([^>]+)>|\\[[~*]?([^]]+)\\]|([A-Za-z0-9._:;-]+)[>#])\\s*(.*)$");
+    private static final Pattern FAILED = Pattern.compile(
+            "(?im)^\\s*(?:\\[(?:ERROR|TIMEOUT|BOT-COLLECTION-INCOMPLETE)\\]|\\[WARN\\] (?:no output|prompt wait exceeded)|CONNECT_FAIL\\b)");
+    private final Map<String, List<File>> index = new HashMap<>();
+    private final Map<String, List<String>> commands = new HashMap<>();
+    private final LocalDate date;
+    private Path shared;
+
+    static final class Capture {
+        final File file;
+        final Set<String> peers;
+        final String digest;
+        final String row;
+        final boolean reused;
+
+        Capture(File file, Set<String> peers, String digest, String row, boolean reused) {
+            this.file = file;
+            this.peers = peers;
+            this.digest = digest;
+            this.row = row;
+            this.reused = reused;
+        }
+    }
+
+    DtacLogStore(Workbook workbook, LocalDate date) throws IOException {
+        this.date = date;
+        Sheet sheet = workbook.getSheet("cmdSet");
+        if (sheet == null || sheet.getRow(0) == null) throw new IOException("Missing cmdSet sheet");
+        for (int c = 0; c < sheet.getRow(0).getLastCellNum(); c++) {
+            String header = DtacDatabase.value(sheet.getRow(0), c);
+            if (!header.matches("(?i)(HW|ZTE)-LLDP-Link_OPTIC")) continue;
+            List<String> sequence = new ArrayList<>();
+            for (Row row : sheet) {
+                if (row.getRowNum() == 0) continue;
+                String command = DtacDatabase.value(row, c).toLowerCase(Locale.ROOT);
+                if (!command.isEmpty()) sequence.add(command);
+            }
+            if (sequence.size() >= 2 && sequence.stream().anyMatch(s -> s.contains("lldp neighbor"))) {
+                commands.put(header.substring(0, header.indexOf('-')).toUpperCase(Locale.ROOT), sequence);
+            }
+        }
+        if (commands.isEmpty()) throw new IOException("Missing DTAC LLDP commands in cmdSet");
+    }
+
+    void index(Path runs) throws IOException {
+        shared = Files.createDirectories(runs.resolveSibling("Total_Log"));
+        scan(shared);
+        // Read valid captures from interrupted 1.2.46 jobs, including sessions crossing midnight.
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(runs)) {
+            for (Path run : stream) {
+                if (run.getFileName().toString().matches("\\d{8}_\\d{6}_\\d{3}")
+                        && Files.isDirectory(run, LinkOption.NOFOLLOW_LINKS)) scan(run.resolve("Total_Log"));
+            }
+        }
+        for (List<File> files : index.values()) {
+            files.sort(Comparator.comparingLong(File::lastModified).reversed().thenComparing(File::getName));
+        }
+        System.out.printf("[RING] %s  %d local identities in %s and previous runs%n", date, index.size(), shared);
+    }
+
+    private void scan(Path dir) throws IOException {
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.txt")) {
+            for (Path path : stream) {
+                Matcher m = FILE.matcher(path.getFileName().toString());
+                if (!m.matches() || !date.toString().equals(m.group(5))) continue;
+                String name = DtacDatabase.device(m.group(3));
+                if (!name.isEmpty() && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                    index.computeIfAbsent(name + "|" + m.group(2), k -> new ArrayList<>()).add(path.toFile());
+                }
+            }
+        }
+    }
+
+    Capture existing(DeviceTask task) throws IOException {
+        List<File> candidates = index.get(task.deviceName + "|" + task.ip);
+        if (candidates == null) return null;
+        for (File file : candidates) {
+            Capture capture = inspect(task, file, true);
+            if (capture != null) return capture;
+        }
+        return null;
+    }
+
+    // Fresh writes stay in the run's private directory until complete. Failed retries can
+    // never archive an unrelated device or day in the shared Total_Log.
+    Capture inspect(DeviceTask task, File file, boolean reused) throws IOException {
+        Matcher m = FILE.matcher(file.getName());
+        if (!m.matches() || !task.ip.equals(m.group(2)) || !task.deviceName.equals(DtacDatabase.device(m.group(3)))
+                || (reused && !date.toString().equals(m.group(5))) || SSH_Multi.isActiveLogSession(file)) return null;
+        String vendor = m.group(4);
+        List<String> sequence = commands.get(vendor);
+        if (sequence == null) return null;
+        long size = file.length(), modified = file.lastModified();
+        if (size <= 0) return null;
+        byte[] bytes = Files.readAllBytes(file.toPath());
+        String text = new String(bytes, StandardCharsets.UTF_8);
+        if (text.indexOf('\033') >= 0) text = ANSI.matcher(text).replaceAll("");
+        if (!complete(text, sequence, task.deviceName, vendor)) return null;
+        Set<String> peers = new LinkedHashSet<>();
+        try (BufferedReader reader = new BufferedReader(new StringReader(text))) {
+            for (String raw : Check_Link_Optical.dtacNeighbors(reader, file.getName())) {
+                String name = DtacDatabase.device(raw);
+                if (!name.isEmpty() && !name.equals(task.deviceName)) peers.add(name);
+            }
+        }
+        if (bytes.length != size || file.length() != size || file.lastModified() != modified) return null;
+        Path path = file.toPath();
+        if (!shared.equals(path.getParent())) {
+            Path dest = shared.resolve(file.getName());
+            if (Files.exists(dest)) {
+                String base = file.getName().replaceFirst("(?:_run\\d+)?\\.txt$", "");
+                dest = shared.resolve(base + "_run" + System.currentTimeMillis() + ".txt");
+            }
+            if (reused) {
+                // Keep the old run and its manual re-export intact.
+                Files.write(dest, bytes, StandardOpenOption.CREATE_NEW);
+            } else {
+                Files.move(path, dest);
+            }
+            file = dest.toFile();
+        }
+        return new Capture(file, peers, digest(bytes), m.group(1), reused);
+    }
+
+    private static boolean complete(String text, List<String> commands, String name, String vendor) throws IOException {
+        if (FAILED.matcher(text).find() || BotGetLog_DTAC.containsConnectFailureText(text)) return false;
+        int step = 0;
+        boolean identified = false;
+        boolean closingEcho = false;
+        List<String> closingLines = new ArrayList<>(6);
+        try (BufferedReader reader = new BufferedReader(new StringReader(text))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                if (step == commands.size()) {
+                    if (!closingEcho && closingLines.size() < 6) closingLines.add(line);
+                    continue;
+                }
+                String expected = commands.get(step);
+                if (!line.regionMatches(true, Math.max(0, line.length() - expected.length()), expected, 0, expected.length())) continue;
+                Matcher echo = ECHO.matcher(line);
+                if (echo.matches() && expected.equalsIgnoreCase(echo.group(4))) {
+                    boolean zte = echo.group(3) != null;
+                    if (zte != "ZTE".equals(vendor)) return false;
+                    String prompt = zte ? echo.group(3) : echo.group(1) != null ? echo.group(1) : echo.group(2);
+                    if (!name.equals(DtacDatabase.device(prompt))) return false;
+                    identified = true;
+                    closingEcho = true;
+                } else if (expected.equalsIgnoreCase(line)) {
+                    closingEcho = false;
+                    if (step == commands.size() - 1) closingLines.add(line);
+                } else continue;
+                step++;
+            }
+        }
+        return identified && step == commands.size() && (closingEcho
+                || BotGetLog_DTAC.matchesCommandCompletionFallback(closingLines, 0, commands.get(step - 1)));
+    }
+
+    static String digest(byte[] data) {
+        try {
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    MessageDigest.getInstance("SHA-256").digest(data));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+}

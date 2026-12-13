@@ -449,7 +449,7 @@ public class BotGetLog_DTAC {
         }
     }
 
-    private static boolean containsConnectFailureText(String text) {
+    static boolean containsConnectFailureText(String text) {
         if (text == null) return false;
 
         String lower = text.toLowerCase(Locale.ROOT);
@@ -827,8 +827,19 @@ public class BotGetLog_DTAC {
                         attempt, latestLog);
             }
 
-            if (latestLog != null
-                    && containsPromptPlusFirstAndLastCommand(latestLog, task.firstCommands, task.lastCommands)) {
+            boolean complete = latestLog != null
+                    && containsPromptPlusFirstAndLastCommand(latestLog, task.firstCommands, task.lastCommands);
+            if (complete && task.ringStore != null) {
+                try {
+                    task.capture = task.ringStore.inspect(task, latestLog, false);
+                    complete = task.capture != null;
+                    if (complete) latestLog = task.capture.file;
+                } catch (IOException | RuntimeException ex) {
+                    return TaskRunResult.failure(task, FailureType.UNKNOWN,
+                            "Cannot process LLDP log " + ex.getMessage(), attempt, latestLog);
+                }
+            }
+            if (complete) {
                 if (attempt > 1) {
                     System.out.printf("[OK] Retry success for [%d]%s (%s) cmdSet=%s on attempt %d/%d%n",
                             task.rowNum, task.deviceName, task.ip, task.cmdSet, attempt, maxAttempts);
@@ -939,7 +950,7 @@ public class BotGetLog_DTAC {
                 submittedTasks.add(task);
                 final int retryRound = round;
                 futures.add(exec.submit(() -> {
-                    File completedLog = findLatestMatchingLogFile(task);
+                    File completedLog = task.ringStore == null ? findLatestMatchingLogFile(task) : null;
                     if (completedLog != null && containsPromptPlusFirstAndLastCommand(
                             completedLog, task.firstCommands, task.lastCommands)) {
                         System.out.printf("[RETRY-QUEUE][DTAC] Skip [%d]%s (%s); completed log already exists: %s%n",
@@ -1375,7 +1386,7 @@ public class BotGetLog_DTAC {
         follow.setToolTipText("Start from selected LLDP-Link_OPTIC rows. Follow all reachable AG / CO / AC peers.");
         CredentialInput startupCredentials = promptForValidatedCredentials("", "", Collections.emptyList(), follow);
         if (startupCredentials == null) {
-            System.out.println("[INFO] DTAC startup cancelled before Excel check.");
+            System.out.println("[INFO] DTAC startup cancelled.");
             closeStartupWindows();
             return;
         }
@@ -1409,7 +1420,7 @@ public class BotGetLog_DTAC {
             return;
         }
 
-        if (jobList.isEmpty()) {
+        if (ring == null && jobList.isEmpty()) {
             dialog.showInfo("No DTAC jobs found to run.");
             closeStartupWindows();
             return;
@@ -1428,12 +1439,20 @@ public class BotGetLog_DTAC {
 
         List<TaskRunResult> failedResults = new ArrayList<>();
         int round = 0;
+        String mergeError = null;
         while (!jobList.isEmpty() && !stopRequested) {
-            if (ring != null) ringProgress = "LLDP Auto round " + (++round) + "   |   " + jobList.size() + " nodes";
-            List<DeviceTask> next = runBatch(jobList, sshUser, sshPass, ring, failedResults);
-            if (ring == null || next.isEmpty() || stopRequested) break;
-            totalTasks += next.size();
-            jobList = next;
+            if (ring != null) ringProgress = "LLDP Auto round " + (++round) + "  |  Collect " + jobList.size()
+                    + "  |  Reused " + ring.reusedCount();
+            runBatch(jobList, sshUser, sshPass, ring, failedResults);
+            if (ring == null || stopRequested) break;
+            try {
+                jobList = ring.nextBatch();
+                totalTasks += jobList.size();
+            } catch (IOException ex) {
+                mergeError = "LLDP discovery interrupted. " + ex.getMessage();
+                System.out.println("[RING] " + mergeError);
+                break;
+            }
         }
 
         boolean stoppedManually = stopRequested;
@@ -1444,8 +1463,9 @@ public class BotGetLog_DTAC {
         if (ring != null) {
             try {
                 ringProgress = "Exporting Link Optical reports";
-                ringSummary = ring.finish(stoppedManually);
-                ringWarning = ring.needsReview();
+                ringSummary = ring.finish(stoppedManually || mergeError != null);
+                if (mergeError != null) ringSummary = mergeError + "\n" + ringSummary;
+                ringWarning = mergeError != null || ring.needsReview();
             } catch (Exception ex) {
                 ringSummary = "LLDP report export failed. " + ex.getMessage();
                 ringWarning = true;
@@ -1461,9 +1481,8 @@ public class BotGetLog_DTAC {
                 "threadPoolSize", "thread", "threads", "maxThreads");
     }
 
-    private static List<DeviceTask> runBatch(List<DeviceTask> jobList, String sshUser, String sshPass,
+    private static void runBatch(List<DeviceTask> jobList, String sshUser, String sshPass,
             DtacRing ring, List<TaskRunResult> failedResults) {
-        List<DeviceTask> next = new ArrayList<>();
         List<Future<?>> futures = new ArrayList<>();
         final ConcurrentMap<String, TaskRunResult> finalResults = new ConcurrentHashMap<>();
         final String finalSshUser = sshUser;
@@ -1513,14 +1532,13 @@ public class BotGetLog_DTAC {
                 failedResults.add(result);
             }
             if (ring != null) {
-                if (result.success && !stopRequested) {
-                    next.addAll(ring.completed(task, task.logDirectory.resolve(result.latestLogName).toFile()));
+                if (result.success && task.capture != null) {
+                    ring.completed(task, task.capture);
                 } else {
                     ring.failed(task, result.failureType.name());
                 }
             }
         }
-        return next;
     }
 
     private static Workbook openInputWorkbookWithRetry() throws Exception {
@@ -1717,6 +1735,7 @@ public class BotGetLog_DTAC {
             List<DeviceTask> jobList, JCheckBox follow) {
         String currentUser = initialUser == null ? "" : initialUser.trim();
         String currentPass = initialPass == null ? "" : initialPass.trim();
+        DtacRing ring = null;
 
         while (!stopRequested) {
             while (currentUser.isEmpty() || currentPass.isEmpty()) {
@@ -1724,6 +1743,7 @@ public class BotGetLog_DTAC {
                 if (entered == null) return null;
                 currentUser = entered.username;
                 currentPass = entered.password;
+                if (follow != null && follow.isSelected()) break;
                 if (currentUser.isEmpty() || currentPass.isEmpty()) {
                     JOptionPane.showMessageDialog(
                             getDialogParent(),
@@ -1733,18 +1753,32 @@ public class BotGetLog_DTAC {
                 }
             }
 
-            DtacRing ring = null;
             List<ValidationProbe> probes;
             if (follow != null && follow.isSelected()) {
-                try (Workbook workbook = openInputWorkbookWithRetry()) {
-                    Path database = fileInput.getFolderCurrent().toPath().resolve(DtacDatabase.FILE);
-                    ring = new DtacRing(database, workbook);
-                    probes = Collections.singletonList(new ValidationProbe("LLDP seed", ring.firstSeedIp()));
+                try {
+                    Path folder = fileInput.getFolderCurrent().toPath();
+                    if (ring == null) {
+                        try (Workbook workbook = openInputWorkbookWithRetry()) {
+                            ring = new DtacRing(folder.resolve(DtacDatabase.FILE), workbook);
+                        }
+                    }
+                    List<DeviceTask> pending = ring.begin(folder.resolve("_output/DTAC_Ring"));
+                    if (stopRequested) return null;
+                    if (pending.isEmpty()) return new CredentialInput("", "", ring);
+                    if (currentUser.isEmpty() || currentPass.isEmpty()) {
+                        JOptionPane.showMessageDialog(getDialogParent(), "Reused " + ring.reusedCount()
+                                + " logs. Enter username and password to collect " + pending.size()
+                                + " missing or incomplete logs in this round.");
+                        continue;
+                    }
+                    probes = Collections.singletonList(new ValidationProbe("LLDP pending node", pending.get(0).ip));
                 } catch (Exception | OutOfMemoryError ex) {
                     dialog.showError("Cannot prepare LLDP Auto. " + ex.getMessage());
                     return null;
                 }
             } else {
+                ring = null;
+                ringProgress = "";
                 probes = buildValidationProbes(jobList);
             }
             CredentialValidationReport report = validateCredentialOnProbes(probes, currentUser, currentPass);
@@ -2033,7 +2067,9 @@ public class BotGetLog_DTAC {
         if (follow != null) {
             JPanel mode = new JPanel(new BorderLayout());
             mode.add(follow, BorderLayout.NORTH);
-            mode.add(new JLabel("<html>Auto follows all reachable AG / CO / AC peers,<br>"
+            mode.add(new JLabel("<html>Auto reuses today's complete logs first.<br>"
+                    + "Leave login blank to check for missing logs.<br>"
+                    + "Auto follows all reachable AG / CO / AC peers,<br>"
                     + "including other rings sharing these nodes.<br>"
                     + "IP lookup: deviceList_DTAC, then DTAC_Database.csv.</html>"), BorderLayout.CENTER);
             panel.add(mode, BorderLayout.SOUTH);
@@ -2324,16 +2360,19 @@ public class BotGetLog_DTAC {
         final List<String> lastCommands;
 
         final Path logDirectory;
+        final DtacLogStore ringStore;
+        DtacLogStore.Capture capture;
 
         DeviceTask(int rowNum, String group, String deviceName, String ip, String cmdSet,
                    List<String> cmdSetCandidates, List<String> firstCommands, List<String> lastCommands) {
             this(rowNum, group, deviceName, ip, cmdSet, cmdSetCandidates, firstCommands, lastCommands,
-                    Paths.get(fileInput.getLog()));
+                    Paths.get(fileInput.getLog()), null);
         }
 
         DeviceTask(int rowNum, String group, String deviceName, String ip, String cmdSet,
                    List<String> cmdSetCandidates, List<String> firstCommands, List<String> lastCommands,
-                   Path logDirectory) {
+                   Path logDirectory, DtacLogStore ringStore) {
+            this.ringStore = ringStore;
             this.logDirectory = logDirectory;
             this.rowNum = rowNum;
             this.group = group;
@@ -2425,7 +2464,7 @@ public class BotGetLog_DTAC {
     private static void shutdownExecutor() {
         if (executor != null && !executor.isShutdown()) executor.shutdownNow();
     }
-    private static boolean matchesCommandCompletionFallback(List<String> tailLines, int commandLineIndex, String lastCommand) {
+    static boolean matchesCommandCompletionFallback(List<String> tailLines, int commandLineIndex, String lastCommand) {
     if (tailLines == null || lastCommand == null) return false;
     if (commandLineIndex < 0 || commandLineIndex >= tailLines.size()) return false;
 

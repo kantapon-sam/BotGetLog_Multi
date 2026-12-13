@@ -23,7 +23,9 @@ DTAC LLDP Auto:
 - Open BotGetLog [DTAC] and enable LLDP Auto to follow AG, CO and AC neighbors.
 - Select Y on starting LLDP-Link_OPTIC rows in deviceList_DTAC. All DTAC rows can supply addresses.
 - Add missing names and IPs to DTAC_Database.csv (Device Name,IP) beside the JAR.
-- Shared nodes can lead to other rings. See _output/DTAC_Ring for logs and reports.
+- Complete logs from today in _output/Total_Log or earlier Auto runs are reused before SSH.
+- Leave login blank to check local logs. Only missing or incomplete nodes need collection.
+- Shared nodes can lead to other rings. See _output/DTAC_Ring for reports.
 
 Required folders in the application directory:
 - defaults

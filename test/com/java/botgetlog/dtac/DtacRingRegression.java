@@ -11,6 +11,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -47,9 +48,12 @@ public final class DtacRingRegression {
                     + "ABC1234-AG-07,10.0.0.18\nABC1234-AC-08,10.0.0.8\n";
             Files.write(csv, data.getBytes(StandardCharsets.UTF_8));
             DtacDatabase.ensureTemplate(csv);
-            DtacRing ring = new DtacRing(csv, book);
-            check("10.0.0.1".equals(ring.firstSeedIp()), "validation should use a seed");
-            DeviceTask first = only(ring.begin(root));
+            LocalDate day = LocalDate.of(2026, 12, 13);
+            Path runs = root.resolve("DTAC_Ring");
+            Path shared = root.resolve("Total_Log");
+            DtacRing ring = new DtacRing(csv, book, day);
+            DeviceTask first = only(ring.begin(runs));
+            check(first == only(ring.begin(runs)), "credential retry must keep the original queue");
             check(first.rowNum == 2 && first.deviceName.equals("ABC1234-AC-01"), "selected seed");
             File log = log(first, HW, huawei(first, "abc1234-ag-02.example", "ABC1234-AG-02", "CPE-AG-FOO-AC-02",
                     "CPE-ABC1234", "XYZ0001-AC-01", "ABC1234-AG-06", "ABC1234-AG-07", "ABC1234-AG-05"));
@@ -57,16 +61,16 @@ public final class DtacRingRegression {
             Method find = BotGetLog_DTAC.class.getDeclaredMethod("findLatestMatchingLogFile", DeviceTask.class);
             find.setAccessible(true);
             check(log.equals(find.invoke(null, first)), "DTAC completion check sees ring logs");
-            DeviceTask second = only(ring.completed(first, log));
+            DeviceTask second = only(completed(ring, first, log));
             check(second.rowNum == 3 && "10.0.0.2".equals(second.ip) && HW.equals(second.cmdSet),
                     "unselected Excel address wins over CSV and ARP must not propagate");
-            DeviceTask third = only(ring.completed(second, log(second, ZTE, zte(second, first.deviceName,
+            DeviceTask third = only(completed(ring, second, log(second, ZTE, zte(second, first.deviceName,
                     "ABC1234-CO-03", "ABC1234-AG-09"))));
             check(third.rowNum == 10003 && "10.0.0.3".equals(third.ip), "blank Excel IP falls back to CSV");
-            DeviceTask fourth = only(ring.completed(third, log(third, HW, huawei(third, second.deviceName,
+            DeviceTask fourth = only(completed(ring, third, log(third, HW, huawei(third, second.deviceName,
                     "ABC1234-AC-04", first.deviceName))));
             check(fourth.rowNum == 10004 && "10.0.0.4".equals(fourth.ip), "CSV-only peer");
-            check(ring.completed(fourth, log(fourth, ZTE, zte(fourth, first.deviceName, third.deviceName))).isEmpty(),
+            check(completed(ring, fourth, log(fourth, ZTE, zte(fourth, first.deviceName, third.deviceName))).isEmpty(),
                     "loop must stop");
             Path out = first.logDirectory.getParent();
             check(ring.needsReview() && ring.finish(false).contains("Collected 4"), "export summary");
@@ -89,12 +93,60 @@ public final class DtacRingRegression {
             check(data.equals(read(csv)) && devices.getPhysicalNumberOfRows() == 8, "source files unchanged");
             check(DtacDatabase.device("CPE-ABC1234-AC-01").isEmpty(), "no embedded names");
             check(DtacDatabase.device("ABC1234-AGG-01").isEmpty(), "no prefix matches");
+            DtacRing warm = new DtacRing(csv, book, day);
+            check(warm.begin(runs).isEmpty() && warm.reusedCount() == 4, "complete ring needs no login or SSH");
+            check(warm.finish(false).contains("Reused 4 | New 0"), "only reachable cached logs count");
+            Path original = shared.resolve(log.getName());
+            String valid = read(original);
+            Path legacy = Files.createDirectories(runs.resolve("20261213_080000_001/Total_Log"));
+            Path old = legacy.resolve(log.getName().replace("[2]", "[500]"));
+            Files.move(original, old);
+            Files.write(legacy.getParent().resolve("Ring_Members.csv"), Arrays.asList(
+                    "ABC1234-AC-01,10.0.0.1,SEED,deviceList_DTAC,500,500,COLLECTED," + old.getFileName()), StandardCharsets.UTF_8);
+            check(Files.isDirectory(DtacRingExport.export(legacy.getParent())), "legacy export");
+            Path secondLog;
+            try (Stream<Path> paths = Files.list(shared)) {
+                secondLog = paths.filter(p -> p.getFileName().toString().startsWith("[3]")).findFirst().get();
+            }
+            String zteText = read(secondLog);
+            Files.write(secondLog, zteText.replace("show lldp neighbor brief", "show clock").getBytes(StandardCharsets.UTF_8));
+            devices.getRow(2).getCell(0).setCellValue("Y");
+            devices.getRow(2).getCell(4).setCellValue(ZTE);
+            DtacRing partial = new DtacRing(csv, book, day);
+            DeviceTask missingTask = only(partial.begin(runs));
+            check(partial.reusedCount() == 1 && missingTask.ip.equals(second.ip), "reuse legacy seed and run only incomplete seed");
+            check(Files.exists(old) && Files.exists(shared.resolve(old.getFileName())), "import without moving previous log");
+            check(completed(partial, missingTask, log(missingTask, ZTE, zteText)).isEmpty(), "reuse all further neighbors");
+            check(partial.finish(false).contains("Reused 3 | New 1"), "partial restart");
+            Path partialOutput = missingTask.logDirectory.getParent();
+            String report = read(partialOutput.resolve("Ring_Members.csv"));
+            check(report.contains("deviceList_DTAC,2,500,COLLECTED") && report.contains(",REUSED,")
+                    && report.contains("_run") && report.contains(",NEW,"), "old row number and collision-safe filename");
+            check(!read(secondLog).contains("show lldp neighbor brief") && Files.isDirectory(DtacRingExport.export(partialOutput)),
+                    "preserve original and re-export the replacement");
+            Files.write(shared.resolve(old.getFileName()), Arrays.asList("changed"), StandardCharsets.UTF_8);
+            try {
+                DtacRingExport.export(partialOutput);
+                throw new AssertionError("changed shared log should fail verification");
+            } catch (java.io.IOException expected) {
+                check(expected.getMessage().contains("changed"), "detect changed log");
+            }
+            Files.delete(old);
+            Files.write(original, valid.replace(first.deviceName, "ABC1234-AG-11").getBytes(StandardCharsets.UTF_8));
+            Files.write(shared.resolve(log.getName().replace("10.0.0.1_", "10.0.0.9_")), valid.getBytes(StandardCharsets.UTF_8));
+            Files.write(shared.resolve(log.getName().replace(first.deviceName, "ABC1234-AG-11")), valid.getBytes(StandardCharsets.UTF_8));
+            Files.write(shared.resolve(log.getName().replace("[2]", "[7]")), valid.replace("quit", "").getBytes(StandardCharsets.UTF_8));
+            Files.write(shared.resolve(log.getName().replace("[2]", "[8]")), (valid + "[ERROR] incomplete\n").getBytes(StandardCharsets.UTF_8));
+            devices.getRow(2).getCell(0).setCellValue("N");
+            DtacRing reject = new DtacRing(csv, book, day);
+            check(only(reject.begin(runs)).ip.equals(first.ip) && reject.reusedCount() == 0,
+                    "skip wrong prompt, device, IP, truncated and failed logs");
             devices.getRow(1).getCell(0).setCellValue("N");
             devices.getRow(3).getCell(0).setCellValue("Y");
             devices.getRow(3).getCell(4).setCellValue("LLDP-Link_OPTIC");
-            DtacRing backupSeed = new DtacRing(csv, book);
-            check("10.0.0.3".equals(backupSeed.firstSeedIp()), "CSV resolves selected blank IP");
-            DeviceTask csvSeed = only(backupSeed.begin(root));
+            DtacRing backupSeed = new DtacRing(csv, book, day.plusDays(1));
+            DeviceTask csvSeed = only(backupSeed.begin(runs));
+            check("10.0.0.3".equals(csvSeed.ip), "CSV resolves selected blank IP");
             check(csvSeed.rowNum == 10003 && find.invoke(null, csvSeed) == null, "previous runs cannot satisfy a new task");
             backupSeed.failed(csvSeed, "NETWORK_FAILED");
             check(backupSeed.finish(false).contains("Collected 0"), "failed task must not expand from old logs");
@@ -135,6 +187,13 @@ public final class DtacRingRegression {
     private static File log(DeviceTask task, String command, String body) throws Exception {
         String name = "[" + task.rowNum + "]" + task.ip + "_" + task.deviceName + "_" + command + "_2026-12-13.txt";
         return Files.write(task.logDirectory.resolve(name), body.getBytes(StandardCharsets.UTF_8)).toFile();
+    }
+
+    private static List<DeviceTask> completed(DtacRing ring, DeviceTask task, File file) throws Exception {
+        DtacLogStore.Capture capture = task.ringStore.inspect(task, file, false);
+        check(capture != null && capture.file.isFile(), "accepted fresh log");
+        ring.completed(task, capture);
+        return ring.nextBatch();
     }
 
     private static DeviceTask only(List<DeviceTask> batch) {

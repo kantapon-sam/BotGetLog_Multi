@@ -53,13 +53,18 @@ public final class DtacRingExport {
         // Ring_Members fields are restricted to validated names, IPv4 addresses and fixed labels.
         for (String line : Files.readAllLines(run.resolve("Ring_Members.csv"), StandardCharsets.UTF_8)) {
             String[] fields = line.split(",", -1);
-            if (fields.length != 8 || !("COLLECTED".equals(fields[6]) || "NO_RING_NEIGHBOR".equals(fields[6]))) continue;
+            if ((fields.length != 8 && fields.length != 10) || !("COLLECTED".equals(fields[6]) || "NO_RING_NEIGHBOR".equals(fields[6]))) continue;
             String file = fields[7];
-            if (!file.matches("\\[\\d+\\][0-9.]+_[A-Za-z0-9_-]+_(?:HW|ZTE)-LLDP-Link_OPTIC_[0-9_-]+\\.txt")) {
+            if (!file.matches("\\[\\d+\\][0-9.]+_[A-Za-z0-9_.-]+_(?:HW|ZTE)-LLDP-Link_OPTIC_\\d{4}-\\d{2}-\\d{2}(?:_run\\d+)?\\.txt")) {
                 throw new IOException("Invalid log name in Ring_Members.csv");
             }
-            File log = run.resolve("Total_Log").resolve(file).toFile();
+            // 1.2.46 kept logs in the run. New reports pin the shared file by hash.
+            Path directory = fields.length == 8 ? run.resolve("Total_Log") : run.getParent().resolveSibling("Total_Log");
+            File log = directory.resolve(file).toFile();
             if (!log.isFile()) throw new IOException("Missing log " + file);
+            if (fields.length == 10 && !DtacLogStore.digest(Files.readAllBytes(log.toPath())).equals(fields[9])) {
+                throw new IOException("Log changed since this run " + file);
+            }
             logs.add(log);
         }
         if (logs.isEmpty()) throw new IOException("No collected logs in this run.");

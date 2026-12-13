@@ -111,6 +111,7 @@ public final class ReleaseInstallRegression {
         }
         try (JarFile dtac = new JarFile(target.resolve("BotGetLog_DTAC.jar").toFile())) {
             require(dtac.getJarEntry("com/java/botgetlog/dtac/DtacRing.class") != null, "DTAC LLDP Auto missing");
+            require(dtac.getJarEntry("com/java/botgetlog/dtac/DtacLogStore.class") != null, "DTAC log reuse missing");
             require(dtac.getJarEntry("com/java/botgetlog/dtac/DtacRingExport.class") != null, "DTAC re-export missing");
         }
         try (JarFile installed = new JarFile(target.resolve("BotGetLog_TrueCorp.jar").toFile())) {

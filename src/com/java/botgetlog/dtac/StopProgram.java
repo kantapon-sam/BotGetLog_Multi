@@ -376,12 +376,13 @@ public class StopProgram extends JFrame implements ActionListener {
 
         if (!runFullyCompleted && !BotGetLog_DTAC.ringProgress.isEmpty()) {
             progressLabel.setText(BotGetLog_DTAC.ringProgress);
-            progressBar.setString(done + " / " + total + " discovered tasks completed");
+            progressBar.setString(total == 0 ? "Processing local logs" : done + " / " + total + " collection tasks completed");
             lblEtaValue.setText("Additional peers are added after each LLDP round");
             lblRemainingValue.setText("IP lookup: deviceList_DTAC, then DTAC_Database.csv");
         }
 
-        if (shouldShowFinished(total, done, runFullyCompleted, finishedShown)) {
+        if (shouldShowFinished(total, done, runFullyCompleted, finishedShown)
+                || (total == 0 && runFullyCompleted && !finishedShown && !BotGetLog_DTAC.ringSummary.isEmpty())) {
             finishedShown = true;
             String message = failed > 0
                     ? "DTAC jobs finished with " + failed + " failed task(s).\nPlease check Summary_DTAC and Failed_DTAC files."
