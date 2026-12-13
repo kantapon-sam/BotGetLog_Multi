@@ -1365,6 +1365,12 @@ public class BotGetLog_DTAC {
 
         showProgressWindowBeforePrompt();
 
+        // Make the optional address book available before the operator selects LLDP Auto.
+        try {
+            DtacDatabase.ensureTemplate(fileInput.getFolderCurrent().toPath().resolve(DtacDatabase.FILE));
+        } catch (IOException e) {
+            System.out.println("[RING] Cannot create " + DtacDatabase.FILE + " " + e.getMessage());
+        }
         JCheckBox follow = new JCheckBox("LLDP Auto  |  AG / CO / AC only", Arrays.asList(args).contains("--lldp-auto"));
         follow.setToolTipText("Start from selected LLDP-Link_OPTIC rows. Follow all reachable AG / CO / AC peers.");
         CredentialInput startupCredentials = promptForValidatedCredentials("", "", Collections.emptyList(), follow);

@@ -47,7 +47,7 @@ public class UpdaterMain {
             "CWTTNTBB2EW|10.185.0.21", "CWTTNTBB24W|10.185.0.22",
             "PTT021OP05M|10.185.0.31", "PTT021OP06M|10.185.0.32"));
     private static final Set<String> PRESERVED_TOP_LEVEL = new HashSet<String>(
-            Arrays.asList("UserInterface_Input.xlsx", "_output", "launcher-data"));
+            Arrays.asList("UserInterface_Input.xlsx", "DTAC_Database.csv", "_output", "launcher-data"));
     private static final Set<String> APP_MANAGED_TOP_LEVEL = new HashSet<String>(
             Arrays.asList("defaults", "lib", "updater"));
     private static final Set<String> APP_MANAGED_FILES = new HashSet<String>(

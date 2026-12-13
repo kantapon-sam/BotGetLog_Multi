@@ -52,7 +52,7 @@ public final class ReleaseInstallRegression {
         }
         Path history = target.resolve("_output/Total_Log/keep.txt");
         Path prefs = target.resolve("launcher-data/preferences.properties");
-        for (Path p : new Path[]{history, prefs, prefs.resolveSibling("true-gateway.properties"), prefs.resolveSibling("true-clls-credentials.properties")}) {
+        for (Path p : new Path[]{history, prefs, target.resolve("DTAC_Database.csv"), target.resolve("local-only.bat"), prefs.resolveSibling("true-gateway.properties"), prefs.resolveSibling("true-clls-credentials.properties")}) {
             Files.createDirectories(p.getParent());
             Files.write(p, "KEEP-USER-FILE".getBytes(StandardCharsets.UTF_8));
         }
@@ -104,10 +104,14 @@ public final class ReleaseInstallRegression {
         }
         require(Files.exists(marker), "Relaunched probe did not run");
         require(expected.equals(new String(Files.readAllBytes(marker), StandardCharsets.UTF_8)), "Wrong relaunched version");
-        for (String jar : new String[]{"BotGetLog_TrueCorp.jar", "Bot Tool Launcher.jar"}) {
+        for (String jar : new String[]{"BotGetLog_TrueCorp.jar", "BotGetLog_DTAC.jar", "Bot Tool Launcher.jar", "updater/BotGetLog_Updater.jar"}) {
             try (JarFile installed = new JarFile(target.resolve(jar).toFile())) {
                 require(expected.equals(installed.getManifest().getMainAttributes().getValue("Implementation-Version")), jar);
             }
+        }
+        try (JarFile dtac = new JarFile(target.resolve("BotGetLog_DTAC.jar").toFile())) {
+            require(dtac.getJarEntry("com/java/botgetlog/dtac/DtacRing.class") != null, "DTAC LLDP Auto missing");
+            require(dtac.getJarEntry("com/java/botgetlog/dtac/DtacRingExport.class") != null, "DTAC re-export missing");
         }
         try (JarFile installed = new JarFile(target.resolve("BotGetLog_TrueCorp.jar").toFile())) {
             require(installed.getJarEntry("com/java/botgetlog/truecorp/NodeCollectionLease.class") != null, "Missing node lease fix");
@@ -126,7 +130,7 @@ public final class ReleaseInstallRegression {
             require("show version".equals(commands.getRow(2).getCell(juniper).toString()), "Existing users did not receive show version");
             require("quit".equals(commands.getRow(9).getCell(juniper).toString()), "Complete Juniper command sequence lost");
         }
-        for (Path p : new Path[]{history, prefs, prefs.resolveSibling("true-gateway.properties"), prefs.resolveSibling("true-clls-credentials.properties")})
+        for (Path p : new Path[]{history, prefs, target.resolve("DTAC_Database.csv"), target.resolve("local-only.bat"), prefs.resolveSibling("true-gateway.properties"), prefs.resolveSibling("true-clls-credentials.properties")})
             require("KEEP-USER-FILE".equals(new String(Files.readAllBytes(p), StandardCharsets.UTF_8)), "User file changed: " + p);
         require(java.util.Arrays.equals(encryptedBefore, Files.readAllBytes(prefs.getParent().resolve("device-enable.enc"))), "Enable settings replaced");
         require(java.util.Arrays.equals(keyBefore, Files.readAllBytes(prefs.getParent().resolve("device-enable.key"))), "Enable encryption key replaced");

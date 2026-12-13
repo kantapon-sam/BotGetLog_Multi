@@ -19,7 +19,7 @@ published version; intermediate versions need not be installed separately.
 
 The downloader retries failed downloads and can use the GitHub release-asset API
 when the normal download route fails. A failed checksum prevents installation.
-The updater keeps the operational `UserInterface_Input.xlsx`, `_output` and
+The updater keeps the operational `UserInterface_Input.xlsx`, `DTAC_Database.csv`, `_output` and
 `launcher-data`, including saved credentials and ZTE Enable settings. Application
 JARs, `defaults`, `lib`, `updater` and `README.TXT` are updated. Existing workbook
 data is retained; supported command-set migrations are handled by the updater.

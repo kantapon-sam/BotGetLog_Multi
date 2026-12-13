@@ -68,8 +68,9 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.45: Windows uses the saved SAM-BB gateway account before Excel.
-    private static final String FALLBACK_VERSION = "1.2.45";
+    // Version 1.2.46: DTAC LLDP Auto follows AG, CO and AC peers using Excel first and
+    // DTAC_Database.csv for missing IP addresses.
+    private static final String FALLBACK_VERSION = "1.2.46";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";
@@ -321,7 +322,7 @@ public class BotToolLauncher {
         text.append("   TRUE only: collect LLDP-Link_OPTIC logs for one site or all sites, then export Link Optical CSV files.").append(lineBreak);
         text.append(lineBreak);
         text.append("3. BotGetLog [DTAC]").append(lineBreak);
-        text.append("   Run the DTAC SSH bot directly without extra menu.").append(lineBreak);
+        text.append("   Run selected Excel tasks or choose LLDP Auto to follow AG, CO and AC neighbors.").append(lineBreak);
         text.append(lineBreak);
         text.append("4. Link Optical").append(lineBreak);
         text.append("   Open the built-in Link_Optical tool from this project.").append(lineBreak);

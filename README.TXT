@@ -19,6 +19,12 @@ How to run:
 1. Portable package: run run.bat.
 2. Dist package: run "Bot Tool Launcher.jar" with Java.
 
+DTAC LLDP Auto:
+- Open BotGetLog [DTAC] and enable LLDP Auto to follow AG, CO and AC neighbors.
+- Select Y on starting LLDP-Link_OPTIC rows in deviceList_DTAC. All DTAC rows can supply addresses.
+- Add missing names and IPs to DTAC_Database.csv (Device Name,IP) beside the JAR.
+- Shared nodes can lead to other rings. See _output/DTAC_Ring for logs and reports.
+
 Required folders in the application directory:
 - defaults
 - lib
