@@ -80,6 +80,9 @@ public class BotGetLog_DTAC {
     private static final AtomicInteger stoppedTaskCount = new AtomicInteger(0);
     private static final AtomicInteger unknownFailedTaskCount = new AtomicInteger(0);
     private static volatile int totalTasks = 0;
+    static volatile String ringProgress = "";
+    static volatile String ringSummary = "";
+    static volatile boolean ringWarning;
     private static volatile boolean stopRequested = false;
     private static volatile boolean runFullyCompleted = false;
     private static volatile boolean alarmEnabled = true;
@@ -95,8 +98,14 @@ public class BotGetLog_DTAC {
     private static final class CredentialInput {
         final String username;
         final String password;
+        final DtacRing ring;
 
         CredentialInput(String username, String password) {
+            this(username, password, null);
+        }
+
+        CredentialInput(String username, String password, DtacRing ring) {
+            this.ring = ring;
             this.username = username == null ? "" : username.trim();
             this.password = password == null ? "" : password.trim();
         }
@@ -260,7 +269,7 @@ public class BotGetLog_DTAC {
         return names;
     }
 
-    private static TaskValidationInfo buildTaskValidationInfo(String cmdSet, Workbook workbook) {
+    static TaskValidationInfo buildTaskValidationInfo(String cmdSet, Workbook workbook) {
         if (cmdSet == null) {
             return new TaskValidationInfo(Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
         }
@@ -725,11 +734,12 @@ public class BotGetLog_DTAC {
         void accept(File file);
     }
 
-    private static void forEachMatchingLogFile(int excelRow, List<String> cmdSetCandidates,
-                                               MatchingLogAction action) {
-        if (cmdSetCandidates == null || cmdSetCandidates.isEmpty() || action == null) return;
+    private static void forEachMatchingLogFile(DeviceTask task, MatchingLogAction action) {
+        int excelRow = task.rowNum;
+        List<String> cmdSetCandidates = task.cmdSetCandidates;
+        if (cmdSetCandidates.isEmpty() || action == null) return;
 
-        Path dir = Paths.get(fileInput.getLog());
+        Path dir = task.logDirectory;
         if (!Files.isDirectory(dir)) return;
 
         String prefix = "[" + excelRow + "]";
@@ -750,9 +760,9 @@ public class BotGetLog_DTAC {
         }
     }
 
-    private static File findLatestMatchingLogFile(int excelRow, List<String> cmdSetCandidates) {
+    private static File findLatestMatchingLogFile(DeviceTask task) {
         final File[] latest = new File[1];
-        forEachMatchingLogFile(excelRow, cmdSetCandidates, file -> {
+        forEachMatchingLogFile(task, file -> {
             File current = latest[0];
             if (current == null || file.lastModified() > current.lastModified()) {
                 latest[0] = file;
@@ -761,8 +771,8 @@ public class BotGetLog_DTAC {
         return latest[0];
     }
 
-    private static void deleteMatchingLogFiles(int excelRow, List<String> cmdSetCandidates, String reason) {
-        forEachMatchingLogFile(excelRow, cmdSetCandidates,
+    private static void deleteMatchingLogFiles(DeviceTask task, String reason) {
+        forEachMatchingLogFile(task,
                 file -> deleteLogFileQuietly(file, reason));
     }
 
@@ -777,14 +787,14 @@ public class BotGetLog_DTAC {
             new SSH_Multi("", sshUser, sshPass,
                     task.ip, "", "",
                     task.cmdSet, task.deviceName, task.rowNum,
-                    "", "");
+                    "", "", task.logDirectory);
 
-            File latestLog = findLatestMatchingLogFile(task.rowNum, task.cmdSetCandidates);
+            File latestLog = findLatestMatchingLogFile(task);
             if (latestLog != null && isConnectFailureLog(latestLog)) {
                 FailureType failureType = isAuthFailureLog(latestLog)
                         ? FailureType.AUTH_FAILED
                         : FailureType.NETWORK_FAILED;
-                deleteMatchingLogFiles(task.rowNum, task.cmdSetCandidates, "connect failure");
+                deleteMatchingLogFiles(task, "connect failure");
                 System.out.printf("[DELETE-SKIP] [%d]%s (%s) cmdSet=%s because CONNECT_FAIL detected%n",
                         task.rowNum, task.deviceName, task.ip, task.cmdSet);
                 return TaskRunResult.failure(task, failureType,
@@ -801,7 +811,7 @@ public class BotGetLog_DTAC {
             String promptVendor = detectPromptVendorFromLog(latestLog);
             if (latestLog != null && promptVendor != null
                     && !doesLogFileNameMatchPromptVendor(latestLog, promptVendor)) {
-                deleteMatchingLogFiles(task.rowNum, task.cmdSetCandidates,
+                deleteMatchingLogFiles(task,
                         "prompt vendor mismatch (" + promptVendor + ")");
 
                 if (attempt < maxAttempts) {
@@ -831,7 +841,7 @@ public class BotGetLog_DTAC {
                     System.out.printf("[RETRY] [%d]%s (%s) cmdSet=%s because log not found (attempt %d/%d)%n",
                             task.rowNum, task.deviceName, task.ip, task.cmdSet, attempt + 1, maxAttempts);
                 } else {
-                    deleteMatchingLogFiles(task.rowNum, task.cmdSetCandidates, "missing command boundary");
+                    deleteMatchingLogFiles(task, "missing command boundary");
                     System.out.printf("[RETRY] [%d]%s (%s) cmdSet=%s because command boundary was not complete (attempt %d/%d)%n",
                             task.rowNum, task.deviceName, task.ip, task.cmdSet, attempt + 1, maxAttempts);
                 }
@@ -929,8 +939,7 @@ public class BotGetLog_DTAC {
                 submittedTasks.add(task);
                 final int retryRound = round;
                 futures.add(exec.submit(() -> {
-                    File completedLog = findLatestMatchingLogFile(
-                            task.rowNum, task.cmdSetCandidates);
+                    File completedLog = findLatestMatchingLogFile(task);
                     if (completedLog != null && containsPromptPlusFirstAndLastCommand(
                             completedLog, task.firstCommands, task.lastCommands)) {
                         System.out.printf("[RETRY-QUEUE][DTAC] Skip [%d]%s (%s); completed log already exists: %s%n",
@@ -1219,6 +1228,9 @@ public class BotGetLog_DTAC {
     }
 
     private static void resetRunState() {
+        ringProgress = "";
+        ringSummary = "";
+        ringWarning = false;
         completedTasks.set(0);
         successTaskCount.set(0);
         failedTaskCount.set(0);
@@ -1336,6 +1348,10 @@ public class BotGetLog_DTAC {
 
 
     public static void main(String[] args) {
+        if (Arrays.asList(args).contains("--version")) {
+            System.out.println("BotGetLog [DTAC] " + com.java.shared.AppMetadata.getCurrentVersion());
+            return;
+        }
         Dialog.setLAF();
         AppConsole.install();
         resetRunState();
@@ -1349,35 +1365,40 @@ public class BotGetLog_DTAC {
 
         showProgressWindowBeforePrompt();
 
-        CredentialInput startupCredentials = promptForValidatedCredentials("", "", Collections.emptyList());
+        JCheckBox follow = new JCheckBox("LLDP Auto  |  AG / CO / AC only", Arrays.asList(args).contains("--lldp-auto"));
+        follow.setToolTipText("Start from selected LLDP-Link_OPTIC rows. Follow all reachable AG / CO / AC peers.");
+        CredentialInput startupCredentials = promptForValidatedCredentials("", "", Collections.emptyList(), follow);
         if (startupCredentials == null) {
             System.out.println("[INFO] DTAC startup cancelled before Excel check.");
             closeStartupWindows();
             return;
         }
 
-        Set<String> existingLogs = loadExistingLogNames();
-
+        DtacRing ring = startupCredentials.ring;
         String sshUser = startupCredentials.username;
         String sshPass = startupCredentials.password;
-        int configuredThreadPoolSize = DEFAULT_THREAD_POOL_SIZE;
+        int configuredThreadPoolSize;
+        List<DeviceTask> jobList;
 
-        List<DeviceTask> jobList = new ArrayList<>();
-
-        try (Workbook workbook = openInputWorkbookWithRetry()) {
-            Map<String, String> settings = readSettings(workbook);
-            configuredThreadPoolSize = firstSettingInt(settings, DEFAULT_THREAD_POOL_SIZE,
-                    "threadPoolSize", "thread", "threads", "maxThreads");
-
-            jobList = buildDeviceTasks(workbook, existingLogs);
-            System.out.printf("[INFO] Loaded %d DTAC task(s), selection=Y column only%n", jobList.size());
+        try {
+            if (ring != null) {
+                configuredThreadPoolSize = ring.threads;
+                jobList = ring.begin(fileInput.getFolderCurrent().toPath().resolve("_output/DTAC_Ring"));
+            } else {
+                Set<String> existingLogs = loadExistingLogNames();
+                try (Workbook workbook = openInputWorkbookWithRetry()) {
+                    configuredThreadPoolSize = readThreadCount(workbook);
+                    jobList = buildDeviceTasks(workbook, existingLogs);
+                    System.out.printf("[INFO] Loaded %d DTAC task(s), selection=Y column only%n", jobList.size());
+                }
+            }
         } catch (OutOfMemoryError oom) {
             dialog.showError("Cannot read Excel file: Java heap space.\n"
                     + "Please run Bot Tool Launcher with -Xmx2048m or close other programs and try again.");
             closeStartupWindows();
             return;
         } catch (Exception e) {
-            dialog.showError("Cannot read Excel file: " + e.getMessage());
+            dialog.showError("Cannot prepare DTAC jobs: " + e.getMessage());
             closeStartupWindows();
             return;
         }
@@ -1390,16 +1411,54 @@ public class BotGetLog_DTAC {
 
         totalTasks = jobList.size();
 
-        int poolSize = clampThreadPoolSize(configuredThreadPoolSize, totalTasks);
+        // A single seed can fan out in subsequent LLDP rounds. The fixed pool starts threads on demand.
+        int poolSize = clampThreadPoolSize(configuredThreadPoolSize, ring == null ? totalTasks : MAX_THREAD_POOL_SIZE);
         normalThreadPoolSize = poolSize;
         currentThreadPoolSize = poolSize;
         executor = (ThreadPoolExecutor) Executors.newFixedThreadPool(poolSize);
         System.out.printf("[INFO] Thread pool size: %d (configured=%d, max=%d)%n",
                 poolSize, configuredThreadPoolSize, MAX_THREAD_POOL_SIZE);
-        startMonitorSafetyNet(jobList, sshUser, sshPass);
+        if (ring == null) startMonitorSafetyNet(jobList, sshUser, sshPass);
 
+        List<TaskRunResult> failedResults = new ArrayList<>();
+        int round = 0;
+        while (!jobList.isEmpty() && !stopRequested) {
+            if (ring != null) ringProgress = "LLDP Auto round " + (++round) + "   |   " + jobList.size() + " nodes";
+            List<DeviceTask> next = runBatch(jobList, sshUser, sshPass, ring, failedResults);
+            if (ring == null || next.isEmpty() || stopRequested) break;
+            totalTasks += next.size();
+            jobList = next;
+        }
+
+        boolean stoppedManually = stopRequested;
+        stopRequested = true;
+        stopMonitorSafetyNet();
+        shutdownExecutor();
+        writeSummary(totalTasks, stoppedManually, failedResults);
+        if (ring != null) {
+            try {
+                ringProgress = "Exporting Link Optical reports";
+                ringSummary = ring.finish(stoppedManually);
+                ringWarning = ring.needsReview();
+            } catch (Exception ex) {
+                ringSummary = "LLDP report export failed. " + ex.getMessage();
+                ringWarning = true;
+            }
+            System.out.println("[RING] " + ringSummary);
+        }
+        System.out.println("=== END ===");
+        runFullyCompleted = true;
+    }
+
+    static int readThreadCount(Workbook workbook) {
+        return firstSettingInt(readSettings(workbook), DEFAULT_THREAD_POOL_SIZE,
+                "threadPoolSize", "thread", "threads", "maxThreads");
+    }
+
+    private static List<DeviceTask> runBatch(List<DeviceTask> jobList, String sshUser, String sshPass,
+            DtacRing ring, List<TaskRunResult> failedResults) {
+        List<DeviceTask> next = new ArrayList<>();
         List<Future<?>> futures = new ArrayList<>();
-        final List<TaskRunResult> failedResults = Collections.synchronizedList(new ArrayList<>());
         final ConcurrentMap<String, TaskRunResult> finalResults = new ConcurrentHashMap<>();
         final String finalSshUser = sshUser;
         final String finalSshPass = sshPass;
@@ -1447,15 +1506,15 @@ public class BotGetLog_DTAC {
             if (!result.success && result.failureType != FailureType.STOPPED) {
                 failedResults.add(result);
             }
+            if (ring != null) {
+                if (result.success && !stopRequested) {
+                    next.addAll(ring.completed(task, task.logDirectory.resolve(result.latestLogName).toFile()));
+                } else {
+                    ring.failed(task, result.failureType.name());
+                }
+            }
         }
-
-        boolean stoppedManually = stopRequested;
-        stopRequested = true;
-        stopMonitorSafetyNet();
-        shutdownExecutor();
-        writeSummary(totalTasks, stoppedManually, failedResults);
-        System.out.println("=== END ===");
-        runFullyCompleted = true;
+        return next;
     }
 
     private static Workbook openInputWorkbookWithRetry() throws Exception {
@@ -1574,7 +1633,7 @@ public class BotGetLog_DTAC {
                         continue;
                     }
 
-                    File latestLog = findLatestMatchingLogFile(task.rowNum, task.cmdSetCandidates);
+                    File latestLog = findLatestMatchingLogFile(task);
                     if (latestLog == null || !latestLog.isFile()) {
                         continue;
                     }
@@ -1602,7 +1661,7 @@ public class BotGetLog_DTAC {
                     appendMonitorLog("[MONITOR] DTAC re-run [" + task.rowNum + "]"
                             + task.deviceName + " (" + task.ip + ") cmdSet=" + task.cmdSet
                             + " because " + reason + " latestLog=" + latestLog.getName());
-                    deleteMatchingLogFiles(task.rowNum, task.cmdSetCandidates,
+                    deleteMatchingLogFiles(task,
                             "dtac monitor incomplete before safety rerun");
 
                     TaskRunResult result = runTaskWithCompletionCheck(task, sshUser, sshPass);
@@ -1645,12 +1704,17 @@ public class BotGetLog_DTAC {
     private static CredentialInput promptForValidatedCredentials(String initialUser,
                                                                  String initialPass,
                                                                  List<DeviceTask> jobList) {
+        return promptForValidatedCredentials(initialUser, initialPass, jobList, null);
+    }
+
+    private static CredentialInput promptForValidatedCredentials(String initialUser, String initialPass,
+            List<DeviceTask> jobList, JCheckBox follow) {
         String currentUser = initialUser == null ? "" : initialUser.trim();
         String currentPass = initialPass == null ? "" : initialPass.trim();
 
         while (!stopRequested) {
             while (currentUser.isEmpty() || currentPass.isEmpty()) {
-                CredentialInput entered = showCredentialDialog(currentUser, currentPass);
+                CredentialInput entered = showCredentialDialog(currentUser, currentPass, follow);
                 if (entered == null) return null;
                 currentUser = entered.username;
                 currentPass = entered.password;
@@ -1663,13 +1727,26 @@ public class BotGetLog_DTAC {
                 }
             }
 
-            List<ValidationProbe> probes = buildValidationProbes(jobList);
+            DtacRing ring = null;
+            List<ValidationProbe> probes;
+            if (follow != null && follow.isSelected()) {
+                try (Workbook workbook = openInputWorkbookWithRetry()) {
+                    Path database = fileInput.getFolderCurrent().toPath().resolve(DtacDatabase.FILE);
+                    ring = new DtacRing(database, workbook);
+                    probes = Collections.singletonList(new ValidationProbe("LLDP seed", ring.firstSeedIp()));
+                } catch (Exception | OutOfMemoryError ex) {
+                    dialog.showError("Cannot prepare LLDP Auto. " + ex.getMessage());
+                    return null;
+                }
+            } else {
+                probes = buildValidationProbes(jobList);
+            }
             CredentialValidationReport report = validateCredentialOnProbes(probes, currentUser, currentPass);
 
             if (report.hasSuccess()) {
                 System.out.printf("[OK] DTAC SSH credential validated on %d/%d node(s).%n",
                         report.success, report.total);
-                return new CredentialInput(currentUser, currentPass);
+                return new CredentialInput(currentUser, currentPass, ring);
             }
 
             if (report.hasAuthFailure()) {
@@ -1702,7 +1779,7 @@ public class BotGetLog_DTAC {
 
             if (choice == 0) {
                 System.out.println("[WARN] Continue without successful DTAC credential validation.");
-                return new CredentialInput(currentUser, currentPass);
+                return new CredentialInput(currentUser, currentPass, ring);
             }
             if (choice == 1) {
                 currentPass = "";
@@ -1910,7 +1987,7 @@ public class BotGetLog_DTAC {
         return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
-    private static CredentialInput showCredentialDialog(String initialUsername, String initialPassword) {
+    private static CredentialInput showCredentialDialog(String initialUsername, String initialPassword, JCheckBox follow) {
         JTextField usernameField = new JTextField(initialUsername == null ? "" : initialUsername, 22);
         JPasswordField passwordField = new JPasswordField(initialPassword == null ? "" : initialPassword, 22);
 
@@ -1947,6 +2024,14 @@ public class BotGetLog_DTAC {
                 + "(Make sure your keyboard is set to English before typing.)</html>"),
                 BorderLayout.NORTH);
         panel.add(fields, BorderLayout.CENTER);
+        if (follow != null) {
+            JPanel mode = new JPanel(new BorderLayout());
+            mode.add(follow, BorderLayout.NORTH);
+            mode.add(new JLabel("<html>Auto follows all reachable AG / CO / AC peers,<br>"
+                    + "including other rings sharing these nodes.<br>"
+                    + "IP lookup: deviceList_DTAC, then DTAC_Database.csv.</html>"), BorderLayout.CENTER);
+            panel.add(mode, BorderLayout.SOUTH);
+        }
 
         SwingUtilities.invokeLater(() -> {
             if (usernameField.getText().trim().isEmpty()) {
@@ -1961,7 +2046,7 @@ public class BotGetLog_DTAC {
         int choice = JOptionPane.showConfirmDialog(
                 getDialogParent(),
                 panel,
-                "BotGetLog [DTAC] Login",
+                "BotGetLog [DTAC] Login v" + com.java.shared.AppMetadata.getCurrentVersion(),
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.QUESTION_MESSAGE
         );
@@ -2029,7 +2114,7 @@ public class BotGetLog_DTAC {
         }
     }
 
-    private static boolean shouldRunDeviceRow(Row row) {
+    static boolean shouldRunDeviceRow(Row row) {
         if (row == null) return false;
 
         String enabled = getCellString(row.getCell(0));
@@ -2188,7 +2273,7 @@ public class BotGetLog_DTAC {
         }
     }
 
-    private static String getCellString(Cell cell) {
+    static String getCellString(Cell cell) {
         if (cell == null) return null;
         switch (cell.getCellType()) {
             case STRING:
@@ -2232,8 +2317,18 @@ public class BotGetLog_DTAC {
         final List<String> firstCommands;
         final List<String> lastCommands;
 
+        final Path logDirectory;
+
         DeviceTask(int rowNum, String group, String deviceName, String ip, String cmdSet,
                    List<String> cmdSetCandidates, List<String> firstCommands, List<String> lastCommands) {
+            this(rowNum, group, deviceName, ip, cmdSet, cmdSetCandidates, firstCommands, lastCommands,
+                    Paths.get(fileInput.getLog()));
+        }
+
+        DeviceTask(int rowNum, String group, String deviceName, String ip, String cmdSet,
+                   List<String> cmdSetCandidates, List<String> firstCommands, List<String> lastCommands,
+                   Path logDirectory) {
+            this.logDirectory = logDirectory;
             this.rowNum = rowNum;
             this.group = group;
             this.deviceName = deviceName;

@@ -6,6 +6,7 @@
 
 | เอกสาร | เนื้อหา |
 | --- | --- |
+| [DTAC LLDP Auto](guides/dtac-lldp-auto.md) | เลือกจุดเริ่มต้นใน Excel ค้น IP สำรองและติดตามเพื่อนบ้าน AG/CO/AC |
 | [CLLS backup accounts](guides/clls-backup-accounts.md) | ลำดับบัญชีหลัก/สำรอง, slow authentication, TrueLogs และการรักษา log |
 | [CLLS note recovery](guides/clls-note-recovery.md) | เงื่อนไขปิด Note หลังบัญชีหลักกลับมาเข้าได้ |
 | [ZTE Enable](guides/zte-enable-negotiation.md) | การยืนยัน privileged mode และรหัส Enable |

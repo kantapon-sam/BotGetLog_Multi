@@ -19,6 +19,20 @@ public class Check_Link_Optical {
             "^BW\\s+([0-9]+(?:\\.[0-9]+)?)\\s*([GMK]?)bit/s\\b", Pattern.CASE_INSENSITIVE);
 
     public static String Sub(BufferedReader br, String path) throws IOException {
+        return parse(br, path, null);
+    }
+
+    /** Use the exporter's LLDP sections, before the optical port join can omit peers. */
+    public static Set<String> dtacNeighbors(BufferedReader br, String path) throws IOException {
+        if (!path.contains("_HW-LLDP-Link_OPTIC_") && !path.contains("_ZTE-LLDP-Link_OPTIC_")) {
+            throw new IOException("Unsupported DTAC LLDP log " + path);
+        }
+        Set<String> peers = new LinkedHashSet<>();
+        parse(br, path, peers);
+        return peers;
+    }
+
+    private static String parse(BufferedReader br, String path, Set<String> peers) throws IOException {
         String line;
         String Str_LLDP_all = "";
         List<String> lines = new ArrayList<>();
@@ -102,6 +116,7 @@ Pattern pHasNeighbor = Pattern.compile(
                     continue;
                 }
 
+                if (peers != null && l.trim().matches("^<[^>]+>.*")) break;
                 if (l.contains("display version")) {
                     inLLDP = false;
                     break;
@@ -137,6 +152,7 @@ Pattern pHasNeighbor = Pattern.compile(
                     int p = t.indexOf(':');
                     if (p >= 0) {
                         neighborName = t.substring(p + 1).trim();
+                        if (peers != null) peers.add(neighborName);
                     }
                 }
 
@@ -148,6 +164,7 @@ Pattern pHasNeighbor = Pattern.compile(
                 }
             }
 
+            if (peers != null) return "";
             // flush last (safety)
             if (currentLocalPort != null && neighborName != null && neighborPort != null) {
                 lldpMap.put(currentLocalPort, new String[]{neighborName, neighborPort});
@@ -422,12 +439,14 @@ Pattern pHasNeighbor = Pattern.compile(
                     continue;
                 }
 
+                if (peers != null && l.trim().matches("^[A-Za-z0-9._:;-]+[>#].*")) break;
                 if (l.contains("---") || l.trim().isEmpty()) {
                     continue;
                 }
 
                 String fullLine = l.trim();
-                if (i + 1 < lines.size() && lines.get(i + 1).startsWith(" ")) {
+                if (i + 1 < lines.size() && lines.get(i + 1).startsWith(" ")
+                        && lines.get(i + 1).trim().split("\\s+").length < 6) {
                     fullLine += " " + lines.get(i + 1).trim();
                     i++;
                 }
@@ -478,7 +497,9 @@ Pattern pHasNeighbor = Pattern.compile(
                 portId = portId.replace(" ", "");
 
                 lldpMap.put(localIf, new String[]{sysName.trim(), portId.trim()});
+                if (peers != null) peers.add(sysName.trim());
             }
+            if (peers != null) return "";
 
 // =====================================================
 // =====================================================

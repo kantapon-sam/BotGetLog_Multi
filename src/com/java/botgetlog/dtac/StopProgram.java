@@ -374,12 +374,21 @@ public class StopProgram extends JFrame implements ActionListener {
             lblRemainingValue.setText("Remaining: waiting for all retry rounds and summary");
         }
 
+        if (!runFullyCompleted && !BotGetLog_DTAC.ringProgress.isEmpty()) {
+            progressLabel.setText(BotGetLog_DTAC.ringProgress);
+            progressBar.setString(done + " / " + total + " discovered tasks completed");
+            lblEtaValue.setText("Additional peers are added after each LLDP round");
+            lblRemainingValue.setText("IP lookup: deviceList_DTAC, then DTAC_Database.csv");
+        }
+
         if (shouldShowFinished(total, done, runFullyCompleted, finishedShown)) {
             finishedShown = true;
             String message = failed > 0
                     ? "DTAC jobs finished with " + failed + " failed task(s).\nPlease check Summary_DTAC and Failed_DTAC files."
                     : "All DTAC jobs completed successfully.";
-            int type = failed > 0 ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE;
+            if (!BotGetLog_DTAC.ringSummary.isEmpty()) message = BotGetLog_DTAC.ringSummary;
+            int type = failed > 0 || BotGetLog_DTAC.ringWarning
+                    ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE;
             JOptionPane.showMessageDialog(this, message, "Finished", type);
             dispose();
             System.exit(0);

@@ -54,6 +54,7 @@ private static final Object CMDSET_CACHE_LOCK = new Object();
 private static final Set<String> ACTIVE_LOG_SESSIONS = ConcurrentHashMap.newKeySet();
 private static volatile boolean CMDSET_CACHE_READY = false;
     private final PathFile fileInput = new PathFile();
+    private final Path logDirectory;
     private Session session;
     private String activeLogSessionPath;
     private String activeLogSessionIdentity;
@@ -363,7 +364,14 @@ static {
                      String loopback, String userCLLS, String pwCLLS,
                      String cmdSet, String device, int rowNum,
                      String userL2, String pwL2) {
+        this(server, userServer, pwServer, loopback, userCLLS, pwCLLS, cmdSet, device, rowNum,
+                userL2, pwL2, null);
+    }
 
+    SSH_Multi(String server, String userServer, String pwServer,
+              String loopback, String userCLLS, String pwCLLS,
+              String cmdSet, String device, int rowNum, String userL2, String pwL2, Path directory) {
+        logDirectory = directory == null ? Paths.get(fileInput.getLog()) : directory;
         lockActiveLogSessionDate(rowNum, loopback, device, cmdSet);
         String startTime = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
         logwork("[START] " + loopback + " (" + device + ", " + cmdSet + ") at " + startTime + "\n");
@@ -1321,7 +1329,7 @@ private void connectSSH(String host, int port, String user, String pass) throws 
                 + jobName + "_"
                 + dateStr + ".txt";
 
-        return Paths.get(fileInput.getLog(), fileName);
+        return logDirectory.resolve(fileName);
     }
 
     private void writeNodeLogFile(int rowNum, String loopback,
