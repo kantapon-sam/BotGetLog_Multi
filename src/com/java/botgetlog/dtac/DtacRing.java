@@ -24,6 +24,7 @@ final class DtacRing {
     private static final String HW = "HW-LLDP-Link_OPTIC";
     private static final String ZTE = "ZTE-LLDP-Link_OPTIC";
     final int threads;
+    DtacRingLogin login;
     private final Map<String, String> seeds = new LinkedHashMap<>();
     private final DtacDatabase database;
     private final TaskValidationInfo validation;
@@ -203,7 +204,8 @@ final class DtacRing {
         Files.write(output.resolve("Ring_Members.csv"), members, StandardCharsets.UTF_8);
         writeLinks();
         Files.write(output.resolve("Unknown_Neighbor.csv"), missing, StandardCharsets.UTF_8);
-        String summary = (stopped ? "Stopped" : "LLDP discovery finished")
+        String summary = (login != null && login.rejected() ? "DTAC login rejected. Check credentials before restarting."
+                : stopped ? "Stopped" : "LLDP discovery finished")
                 + " | Collected " + logs.size() + " | Reused " + reused + " | New " + (logs.size() - reused)
                 + " | Unresolved " + unresolved
                 + " | Other failures " + (status.size() - logs.size() - unresolved) + "\n" + output;

@@ -25,6 +25,7 @@ DTAC LLDP Auto:
 - Add missing names and IPs to DTAC_Database.csv (Device Name,IP) beside the JAR.
 - Complete logs from today in _output/Total_Log or earlier Auto runs are reused before SSH.
 - Leave login blank to check local logs. Only missing or incomplete nodes need collection.
+- Unreachable nodes go to the bounded network retry queue without a confirmation dialog.
 - Shared nodes can lead to other rings. See _output/DTAC_Ring for reports.
 
 Required folders in the application directory:

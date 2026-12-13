@@ -776,6 +776,20 @@ public class BotGetLog_DTAC {
                 file -> deleteLogFileQuietly(file, reason));
     }
 
+    private static TaskRunResult collectTask(DeviceTask task, String user, String pass, DtacRing ring) {
+        if (ring != null && !stopRequested) {
+            SSH_Multi.CredentialValidationResult blocked = ring.login.beforeCollection(task.ip,
+                    ip -> SSH_Multi.validateCredentials(ip, user, pass));
+            if (blocked == DtacRingLogin.SKIPPED) return TaskRunResult.stopped(task, 0);
+            if (blocked != null) {
+                return TaskRunResult.failure(task,
+                        blocked.authFailure ? FailureType.AUTH_FAILED : FailureType.NETWORK_FAILED,
+                        blocked.message, 1, null);
+            }
+        }
+        return runTaskWithCompletionCheck(task, user, pass);
+    }
+
     private static TaskRunResult runTaskWithCompletionCheck(DeviceTask task, String sshUser, String sshPass) {
         int maxAttempts = (task.firstCommands.isEmpty() || task.lastCommands.isEmpty())
                 ? 1
@@ -931,7 +945,7 @@ public class BotGetLog_DTAC {
 
     private static void runNetworkRetryQueue(ThreadPoolExecutor exec,
             List<DeviceTask> orderedTasks, String sshUser, String sshPass,
-            ConcurrentMap<String, TaskRunResult> finalResults) {
+            ConcurrentMap<String, TaskRunResult> finalResults, DtacRing ring) {
         List<DeviceTask> queue = collectNetworkRetryQueue(orderedTasks, finalResults);
         if (queue.isEmpty() || exec == null || exec.isShutdown()) {
             return;
@@ -939,6 +953,11 @@ public class BotGetLog_DTAC {
 
         int recovered = 0;
         for (int round = 1; round <= MAX_NETWORK_RERUN_ROUNDS && !queue.isEmpty(); round++) {
+            if (ring != null) {
+                if (ring.login.rejected()) break;
+                ringProgress = "LLDP network retry " + round + " / " + MAX_NETWORK_RERUN_ROUNDS
+                        + "  |  Waiting for " + queue.size() + " nodes";
+            }
             if (!waitBeforeNetworkRerun(round, queue.size())) break;
 
             System.out.printf("[RETRY-QUEUE][DTAC] Starting round %d/%d with %d node(s)%n",
@@ -960,7 +979,7 @@ public class BotGetLog_DTAC {
                     System.out.printf("[RETRY-QUEUE][DTAC] Round %d/%d running [%d]%s (%s) cmdSet=%s%n",
                             retryRound, MAX_NETWORK_RERUN_ROUNDS, task.rowNum,
                             task.deviceName, task.ip, task.cmdSet);
-                    return runTaskWithCompletionCheck(task, sshUser, sshPass);
+                    return collectTask(task, sshUser, sshPass, ring);
                 }));
             }
 
@@ -1444,7 +1463,7 @@ public class BotGetLog_DTAC {
             if (ring != null) ringProgress = "LLDP Auto round " + (++round) + "  |  Collect " + jobList.size()
                     + "  |  Reused " + ring.reusedCount();
             runBatch(jobList, sshUser, sshPass, ring, failedResults);
-            if (ring == null || stopRequested) break;
+            if (ring == null || stopRequested || ring.login.rejected()) break;
             try {
                 jobList = ring.nextBatch();
                 totalTasks += jobList.size();
@@ -1494,7 +1513,7 @@ public class BotGetLog_DTAC {
                 TaskRunResult result = TaskRunResult.stopped(task, 0);
                 try {
                     if (!stopRequested) {
-                        result = runTaskWithCompletionCheck(task, finalSshUser, finalSshPass);
+                        result = collectTask(task, finalSshUser, finalSshPass, ring);
                     }
                 } finally {
                     finalResults.put(retryQueueKey(task), result);
@@ -1518,7 +1537,7 @@ public class BotGetLog_DTAC {
         }
 
         if (!stopRequested) {
-            runNetworkRetryQueue(executor, jobList, finalSshUser, finalSshPass, finalResults);
+            runNetworkRetryQueue(executor, jobList, finalSshUser, finalSshPass, finalResults, ring);
         }
 
         for (DeviceTask task : jobList) {
@@ -1753,7 +1772,7 @@ public class BotGetLog_DTAC {
                 }
             }
 
-            List<ValidationProbe> probes;
+            CredentialValidationReport report;
             if (follow != null && follow.isSelected()) {
                 try {
                     Path folder = fileInput.getFolderCurrent().toPath();
@@ -1771,7 +1790,19 @@ public class BotGetLog_DTAC {
                                 + " missing or incomplete logs in this round.");
                         continue;
                     }
-                    probes = Collections.singletonList(new ValidationProbe("LLDP pending node", pending.get(0).ip));
+                    final String user = currentUser;
+                    final String pass = currentPass;
+                    ring.login = new DtacRingLogin();
+                    SSH_Multi.CredentialValidationResult result = ring.login.prepare(pending, MAX_VALIDATION_NODES,
+                            ip -> SSH_Multi.validateCredentials(ip, user, pass));
+                    if (stopRequested) return null;
+                    if (result == null || result.success) {
+                        System.out.println(result == null
+                                ? "[RING] No responsive validation node. Login check pending on next available task."
+                                : "[RING] DTAC login confirmed.");
+                        return new CredentialInput(currentUser, currentPass, ring);
+                    }
+                    report = new CredentialValidationReport(1, 0, 1, Collections.singletonList(result.message));
                 } catch (Exception | OutOfMemoryError ex) {
                     dialog.showError("Cannot prepare LLDP Auto. " + ex.getMessage());
                     return null;
@@ -1779,9 +1810,8 @@ public class BotGetLog_DTAC {
             } else {
                 ring = null;
                 ringProgress = "";
-                probes = buildValidationProbes(jobList);
+                report = validateCredentialOnProbes(buildValidationProbes(jobList), currentUser, currentPass);
             }
-            CredentialValidationReport report = validateCredentialOnProbes(probes, currentUser, currentPass);
 
             if (report.hasSuccess()) {
                 System.out.printf("[OK] DTAC SSH credential validated on %d/%d node(s).%n",
