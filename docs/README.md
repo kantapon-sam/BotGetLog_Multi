@@ -32,7 +32,7 @@ Linux scheduler, cron และ daily-policy helpers ใช้ source ที่
 
 | เอกสาร | เนื้อหา |
 | --- | --- |
-| [Release workflow](maintainers/releasing.md) | Build, ตรวจแพ็กเกจ, GitHub Release, Desktop และ TrueLogs |
+| [Release workflow](maintainers/releasing.md) | Build, ตรวจแพ็กเกจ, GitHub Release, Desktop, TrueLogs และเวอร์ชัน Bot Installed ใน Control Console |
 | [Auto Update](maintainers/auto-update.md) | Manifest, ดาวน์โหลด, checksum และไฟล์ที่คงไว้ |
 | [Auto-added device identity](maintainers/auto-added-device-identity.md) | ตรวจชื่อและชนิดอุปกรณ์ที่ค้นพบใหม่ |
 | [Scheduled SSH reader](maintainers/scheduled-ssh-reader.md) | การอ่านผลลัพธ์ SSH ของ scheduled collector |

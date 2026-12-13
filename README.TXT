@@ -122,6 +122,9 @@ Maintainer release publication:
 - A public version update includes a GitHub Release with dist and portable ZIPs,
   checksums, and update/version.json pointing to the verified downloadable dist
   ZIP. Publish and verify assets before committing the updater manifest.
+- For every public release, including DTAC-only changes, verify the same version
+  and collector JAR SHA-256 on Windows Auto Update, TrueLogs and the scheduled
+  Bot shown as Installed in Control Console. See docs/maintainers/releasing.md.
 - TrueLogs uses a separate immutable Bot runtime. Updating the scheduled Bot
   alone does not update TrueLogs. Configured builds publish it automatically
   after the complete dist build; release.ps1 -SkipBuild invokes the same target.
@@ -145,5 +148,5 @@ HW-Interface (desktop, Huawei only):
 - Includes down ports, subinterfaces, trunk members and logical interfaces. Latest collection
   date per IP wins; older logs cannot fill missing current data. Incomplete logs show warnings.
 - Headless: java -jar HW-Interface.jar --input LOG_FOLDER --output REPORT_FOLDER
-- Desktop-only release: pass release.ps1 -DesktopOnly (or Ant -Dtrue.web.publish.skip=true).
-  This deliberately skips the configured TrueLogs publisher; install servers only when requested.
+- For local packaging, release.ps1 -DesktopOnly or Ant -Dtrue.web.publish.skip=true
+  skips the TrueLogs publisher. Complete both server steps for a public release.

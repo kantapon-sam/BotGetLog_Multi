@@ -2,9 +2,10 @@
 
 [Documentation index](../README.md) · [Auto Update](auto-update.md) · [Repository agreements](../../AGENTS.md)
 
-A user-facing Bot version is complete when GitHub Release assets, the Desktop
-update manifest and the matching TrueLogs runtime have all been verified.
-Scheduled-Bot deployment is a separate activation step when included in the task.
+Every public Bot release includes GitHub assets, Windows Auto Update, TrueLogs
+and the scheduled collector displayed in Control Console. This also applies
+when only a Desktop feature changes. Build the packages once and use the
+verified dist archive as the source for both server deployments.
 
 ## Prepare and validate
 
@@ -45,11 +46,27 @@ Do not interpret a local build as proof that a runtime was deployed.
    Include a matching worker when its contract changed. Verify the current
    pointer, artifact hashes and a new job. Running jobs retain their pinned
    runtime; a core update does not require restarting the TrueLogs service.
-5. For an authorized scheduled-Bot deployment, stop the existing collection
-   workflow, retain the installed artifacts for recovery, activate the tested
-   collector and verify it before starting new collection. Preserve workbooks,
-   credentials, logs and budget history. Resetting budgets or changing cleanup
-   policy is a separate operational action.
+5. Check the scheduled collector and workflow are idle. Hold the checkpoint
+   scheduler's existing cycle lock, recheck activity, and keep a verified backup
+   of the installed collector. Verify the libraries, stage the tested JAR on
+   the same filesystem, then atomically replace `dist/BotGetLog_TrueCorp.jar`.
+   Validate the installed JAR offline before releasing the lock. Restore the
+   backup if validation fails. Preserve workbooks, credentials, logs, budgets,
+   cron and scheduler scripts. Leave the next run to the scheduler.
+
+## Verify the same build is installed
+
+| Destination | Evidence |
+| --- | --- |
+| Windows Auto Update | Fetch the public manifest, check the dist ZIP against its SHA-256 and hash `BotGetLog_TrueCorp.jar` inside it. |
+| TrueLogs | Resolve `bot-runtime/current.json` to its release, check the release manifest and hash the actual `TrueUserCollector.jar`. |
+| Scheduled Bot | Read `Implementation-Version` from `dist/BotGetLog_TrueCorp.jar` as Control Console does for **Bot Installed**, and hash that file. |
+
+Require the same version and collector SHA-256 in all three places. Existing
+TrueLogs jobs can retain their original runtime. If a destination is unavailable
+or the scheduled workflow is busy, report the outstanding version and retry
+with the same release when available. A successful Desktop download alone
+does not confirm server activation.
 
 Use the companion [OPERATIONS](https://github.com/kantapon-sam/LLDP_MapViewer/blob/main/docs/OPERATIONS.md)
 for the maintained scheduler and deployment boundaries. Do not install the old

@@ -8,15 +8,22 @@ Fetch before publishing and preserve remote commits. Use a normal fast-forward-s
 
 ## Bot version delivery
 
-For a user-facing Bot version update, the user requested GitHub Releases,
-Windows Auto Update, and the TrueLogs runtime to be updated together
-(2026-10-26). A source push or scheduled-Bot server patch alone is not complete.
-Publish verified dist/portable packages and checksums, verify the release assets,
-then update update/version.json. Publish the matching immutable TrueLogs runtime
-through the companion repository's publisher and verify its current pointer.
-Retain running jobs on their pinned runtimes; do not restart TrueLogs merely to
-update its Bot. Routine publication within this version-update scope does not
-need another confirmation. Report any failed stage explicitly.
+For every public Bot version, including DTAC-only changes, keep GitHub Releases,
+Windows Auto Update, the TrueLogs runtime and the scheduled collector shown as
+Bot Installed in Control Console in sync (user request updated 2026-12-13).
+Routine publication to these destinations is authorized as part of a release.
+
+Follow docs/maintainers/releasing.md. Verify the dist and portable assets and
+checksums before publishing update/version.json. Publish the immutable TrueLogs
+runtime through the companion publisher and verify its current pointer. Keep
+running jobs pinned and leave TrueLogs running. Install the same verified
+BotGetLog_TrueCorp.jar while the scheduled workflow is idle, with a backup and
+the scheduler lock held. Preserve scheduler scripts, settings and runtime data.
+
+Before reporting completion, verify the public manifest, the TrueLogs current
+release and Control Console's installed version. Compare the collector SHA-256
+across all three. If a deployment is blocked, report which version remains
+installed and resume the missing step with the same verified release.
 
 Keep the public GitHub Release body below 500 characters, linking to detailed
 notes under docs/. Clients before v1.2.21 parse it with a recursive Java 8 regex
