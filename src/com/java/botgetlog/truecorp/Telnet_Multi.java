@@ -5768,7 +5768,8 @@ public class Telnet_Multi {
     private boolean ensureZtePrivilegedMode(String cmdSet, String Loopback, String Device, int Num_row,
             String loginResponse) {
         try {
-            final DeviceEnableSettings.Snapshot settings = enableSettings().loadZte();
+            DeviceEnableSettings store = enableSettings();
+            final DeviceEnableSettings.Snapshot settings = store.loadZte();
             String initial = currentPromptTokenFromState();
             String actual = extractNodeNameFromPromptToken(initial);
             String configured = resolveLogDeviceName(Device);
@@ -5779,7 +5780,28 @@ public class Telnet_Multi {
                     || !confirmsZteTarget(loginResponse, Loopback, actual))) {
                 return failZteEnable(Loopback, Device, cmdSet, Num_row, "Unverified ZTE login name mismatch");
             }
-            final String pinned = renamed ? initial.substring(0, initial.length() - 1) : safeTrim(confirmedZteName);
+            boolean explicitPrimary = false;
+            if (!nodeUsesBackupCredentials && "ZTE-LLDP-Link_OPTIC".equalsIgnoreCase(cmdSet)
+                    && initial.endsWith("#")) {
+                try {
+                    explicitPrimary = store.requiresExplicitZteEnable(Loopback, Device);
+                } catch (IOException unreadable) {
+                    logwork("[ZTE-ENABLE-WARN] Cannot read explicit Enable targets. Using normal prompt checks.\n");
+                }
+            }
+            if (explicitPrimary) {
+                String fresh = cleanPromptToken(extractPromptToken(stripTerminalControlSequences(loginResponse)));
+                if (!(Device + "#").equalsIgnoreCase(initial) || !initial.equalsIgnoreCase(fresh)
+                        || !verifiedFallbackNodePrompt(loginResponse, Device, cmdSet)) {
+                    return failZteEnable(Loopback, Device, cmdSet, Num_row, "Unverified explicit Enable target");
+                }
+                String line = "[ZTE-ENABLE]" + buildConsoleNodePrefix(Num_row, Loopback, Device)
+                        + " Explicit Enable for configured primary target";
+                System.out.println(line);
+                logwork(line + "\n");
+            }
+            final String pinned = renamed || explicitPrimary
+                    ? initial.substring(0, initial.length() - 1) : safeTrim(confirmedZteName);
             final String expectedNode = renamed ? actual : configured;
             if (!pinned.isEmpty() && !(pinned + ">").equalsIgnoreCase(initial)
                     && !(pinned + "#").equalsIgnoreCase(initial)) {
@@ -5805,7 +5827,8 @@ public class Telnet_Multi {
                             + " credential slot " + number + (accepted ? " accepted" : " not accepted");
                     System.out.println(line); logwork(line + "\n");
                 }
-            }, settings.candidates(), nodeUsesBackupCredentials);
+            }, settings.candidates(), nodeUsesBackupCredentials || explicitPrimary);
+            if (success && explicitPrimary) confirmedZteName = pinned;
             if (success && renamed) {
                 confirmedZteName = pinned;
                 updateRuntimeDeviceNameFromPromptToken(currentPromptTokenFromState(), Device);

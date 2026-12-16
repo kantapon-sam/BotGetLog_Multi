@@ -63,6 +63,23 @@ public final class DeviceEnableSettings {
         } catch (RuntimeException ex) { throw new IOException("Invalid Enable settings. Correct the saved settings."); }
     }
     public Snapshot loadZte() throws IOException { return profile(read().values, "ZTE"); }
+
+    /** Optional, exact management IP and workbook hostname pairs. Never match on either alone. */
+    public boolean requiresExplicitZteEnable(String ip, String node) throws IOException {
+        if (ip == null || node == null || !ip.matches("[0-9]+(?:\\.[0-9]+){3}")
+                || !node.matches("[A-Za-z0-9_][A-Za-z0-9_.()-]*")) return false;
+        Path targets = directory.resolve("zte-explicit-enable.tsv");
+        if (!Files.isRegularFile(targets, LinkOption.NOFOLLOW_LINKS)) return false;
+        try (BufferedReader reader = Files.newBufferedReader(targets, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] fields = line.split("\t", -1);
+                if (fields.length == 2 && ip.equals(fields[0].trim())
+                        && node.equalsIgnoreCase(fields[1].trim())) return true;
+            }
+        }
+        return false;
+    }
     private Data read() throws IOException {
         if (Files.notExists(file)) return new Data(emptySettings(), "missing");
         byte[] stored = Files.readAllBytes(file);

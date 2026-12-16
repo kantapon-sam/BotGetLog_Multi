@@ -17,9 +17,31 @@ Run this regression with Java 8 and the built Bot JAR plus its `lib/*` classpath
 
 TRUE collection checks privilege after node authentication and before paging or
 collection commands. A fresh user prompt (`NODE>`) sends `enable`; a normal
-primary login at `NODE#` keeps its existing behavior. SSH login and reconnect
+primary login at `NODE#` proceeds directly to paging. SSH login and reconnect
 responses replace any older prompt state, so a previous privileged session cannot
 hide a new user-mode session.
+
+### Explicit Enable for a specific primary login
+
+Some ZTE nodes return `#` before granting access to the collection commands.
+For TRUE `ZTE-LLDP-Link_OPTIC`, put the exact management IPv4 address and workbook
+hostname on one line in `launcher-data/zte-explicit-enable.tsv`, separated by one
+tab. Use one pair per line, with no header or passwords. Keep this local file
+beside the Enable settings and out of Git. An example using a documentation IP
+is shown below.
+
+```text
+192.0.2.1	CPE-EXAMPLE
+```
+
+The primary login must return the same full hostname at `#` in the current
+session. The collector then sends `enable` before paging, using its normal
+prompt checks and saved Enable settings. A reconnect repeats the check.
+A changed prompt, failed negotiation or missing required password stops the
+collection. No extra node connection or daily admission is needed for Enable.
+Removing the line restores the usual behavior on the next login. Login-only
+tests, other command sets and unlisted pairs retain their existing behavior.
+If the file cannot be read the collector uses its usual prompt checks.
 
 When a TRUE Link Optical login ends in `>` and the hostname differs from the
 workbook, the collector checks the fresh authenticated banner. The loopback

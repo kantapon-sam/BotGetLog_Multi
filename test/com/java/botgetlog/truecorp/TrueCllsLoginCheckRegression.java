@@ -51,7 +51,10 @@ public class TrueCllsLoginCheckRegression {
                 throw new AssertionError("Unreadable primary must stop before contacting the gateway");
             } catch (java.io.IOException expected) { }
         } finally {
-            Files.deleteIfExists(store); Files.deleteIfExists(store.getParent()); Files.delete(dist);
+            Files.deleteIfExists(store);
+            Files.deleteIfExists(store.resolveSibling(store.getFileName() + ".lock"));
+            Files.deleteIfExists(store.getParent());
+            Files.delete(dist);
         }
     }
 

@@ -32,6 +32,7 @@ public final class ZtePrivilegeRegression {
             loginThenEnable(true, ">", "Password:\r\nQA-NODE#", true, "enable\nsynthetic-enable\n");
             loginThenEnable(true, "#", "Password:\r\nQA-NODE#", true, "enable\nsynthetic-enable\n");
             loginThenEnable(false, "#", "", true, "");
+            testExplicitPrimary(root);
             loginThenEnable(true, "#", "QA-NODE#", true, "enable\n");
             loginThenEnable(true, "#", "OTHER-NODE#", false, "enable\n");
             loginThenEnable(true, "#", "%Error: Invalid command\r\nQA-NODE#", false, "enable\n");
@@ -109,6 +110,62 @@ public final class ZtePrivilegeRegression {
         check(sent.equals(writes(fixture)),"only expected enable/password writes");
         check(!get(collector,"LOG").toString().contains("synthetic-enable"),"enable secret excluded from transcript");
     }
+    private static void testExplicitPrimary(Path root) throws Exception {
+        Path file = root.resolve("zte-explicit-enable.tsv");
+        Files.write(file, Arrays.asList("192.0.2.1\tQA-NODE", "192.0.2.2\tQA-OTHER",
+                "192.0.2.1\t*", "192.0.2.1\tQA-BAD\textra"), StandardCharsets.UTF_8);
+        try {
+            loginThenEnable(false, "#", "Password:\r\nQA-NODE#", true, "enable\nsynthetic-enable\n");
+            loginThenEnable(false, "#", "QA-NODE#", true, "enable\n");
+            loginThenEnable(false, "#", "OTHER-QA-NODE#", false, "enable\n");
+            loginThenEnable(false, "#", "%Error: Invalid command\r\nQA-NODE#", false, "enable\n");
+            loginThenEnable(false, "#", "Password:\r\nIncorrect password\r\nQA-NODE#", false,
+                    "enable\nsynthetic-enable\n");
+            loginThenEnable(false, ">", "QA-NODE#", true, "enable\n");
+            loginThenEnable(true, "#", "QA-NODE#", true, "enable\n");
+            for (String other : Arrays.asList("QA-OTHER", "QA-BAD", "QA-NODE2", "OTHER-QA-NODE")) {
+                loginThenEnable(false, other, "#", "", true, "");
+            }
+            for (String[] other : new String[][]{{CMD, "192.0.2.10"}, {"ZTE-ARP", "192.0.2.1"}}) {
+                Object[] f = fixture("");
+                set(f[0], "s", "QA-NODE#");
+                check(Boolean.TRUE.equals(invoke(f[0], "ensureZtePrivilegedMode",
+                        new Class[]{String.class,String.class,String.class,int.class,String.class},
+                        other[0], other[1], "QA-NODE", 1, "QA-NODE#")) && writes(f).isEmpty(),
+                        "other IP or command set unchanged");
+            }
+            for (String login : Arrays.asList("", "OTHER-QA-NODE#", "Access denied\r\nQA-NODE#")) {
+                Object[] f = fixture("");
+                set(f[0], "s", "QA-NODE#");
+                check(!enable(f[0], "QA-NODE", login) && writes(f).isEmpty(), "reject stale or failed login");
+            }
+            Object[] reconnect = fixture("QA-NODE#\r\nQA-NODE#");
+            set(reconnect[0], "s", "QA-NODE#");
+            check(enable(reconnect[0], "QA-NODE", "QA-NODE#")
+                    && enable(reconnect[0], "QA-NODE", "QA-NODE#")
+                    && writes(reconnect).equals("enable\nenable\n"), "explicit Enable on each fresh session");
+            checkPaging("QA-NODE", "Password:\r\nQA-NODE#\r\nQA-NODE#", true,
+                    "enable\nsynthetic-enable\nterminal length 0\n");
+            checkPaging("QA-NODE", "Password:\r\nWrong password\r\nQA-NODE#", false,
+                    "enable\nsynthetic-enable\n");
+            checkPaging("QA-OTHER", "QA-OTHER#", true, "terminal length 0\n");
+        } finally {
+            Files.delete(file);
+        }
+    }
+
+    private static void checkPaging(String node, String reply, boolean ok, String sent) throws Exception {
+        String login = "Site name:" + node + "\r\nIP Loopback :192.0.2.1\r\n"
+                + "Afterwards, 0 authentication failure occurred.\r\n" + node + "#";
+        Object[] f = fixture(reply);
+        invoke(f[0], "updateRuntimeDeviceNameFromResponse",
+                new Class[]{String.class,String.class,String.class}, login, node, CMD);
+        boolean result = (Boolean) invoke(f[0], "checkEnvCommand",
+                new Class[]{String.class,String.class,String.class,int.class,String.class},
+                CMD, "192.0.2.1", node, 1, login);
+        check(result == ok && sent.equals(writes(f)), "verify Enable before paging for " + node);
+    }
+
     private static void testStaleWorkbookName() throws Exception {
         String banner = "Site name:QA-10\r\nIP Loopback :192.0.2.1\r\nCPE-QA-10>";
         String accepted = "Password:\r\nCPE-QA-10#";
