@@ -68,9 +68,9 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.50: DTAC LLDP Auto verifies command prompts and loopback IP before correcting
-    // names in Excel, CSV and collected logs.
-    private static final String FALLBACK_VERSION = "1.2.50";
+    // Version 1.2.51: DTAC LLDP Auto reuses the newest complete log for each device across days,
+    // including neighbors. It collects only when no matching log passes validation.
+    private static final String FALLBACK_VERSION = "1.2.51";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";
