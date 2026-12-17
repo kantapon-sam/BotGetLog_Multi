@@ -1,6 +1,6 @@
 {
-  "version": "1.2.49",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.49/BotGetLog_Multi-dist-1.2.49.zip",
-  "sha256": "20bafe028ed7a69165eaa6c3ba7237376c809b50525a9a124a9cb3740f404f6b",
-  "notes": "Released 1.2.49: DTAC LLDP Auto uses device names from DTAC_Database.csv by IP and recovers verified logs with old filenames."
+  "version": "1.2.50",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.50/BotGetLog_Multi-dist-1.2.50.zip",
+  "sha256": "069b86c5ddf39764d8288ea1d203af39d880d6bb7dfe1d267c77d7a817a6170f",
+  "notes": "Released 1.2.50: DTAC LLDP Auto verifies command prompts and loopback IP before correcting names in Excel, CSV and collected logs."
 }
