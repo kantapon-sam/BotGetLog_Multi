@@ -21,7 +21,7 @@ final class DtacDatabase {
     static final String FILE = "DTAC_Database.csv";
     static final String EXCEL = "deviceList_DTAC";
     private static final Pattern NAME = Pattern.compile("[A-Z0-9]+-(?:AC|AG|CO)-[0-9]+(?:_[A-Z0-9]+)*");
-    private static final Pattern PAIR = Pattern.compile(
+    static final Pattern PAIR = Pattern.compile(
             "\\s*(?:\"([^\"]*)\"|([^,\"]*))\\s*,\\s*(?:\"([^\"]*)\"|([^,\"]*))\\s*");
 
     static final class Address {
@@ -44,6 +44,8 @@ final class DtacDatabase {
     private final Map<String, Address> csv = new HashMap<>();
     private final Map<String, String> namesByIp = new HashMap<>();
     private final Map<String, Address> previousNames = new HashMap<>();
+    private final Map<String, String> excelNames = new HashMap<>();
+    private final Map<String, String> csvNames = new HashMap<>();
 
     static void ensureTemplate(Path file) throws IOException {
         if (Files.exists(file)) return;
@@ -72,8 +74,9 @@ final class DtacDatabase {
             if (row.getRowNum() == 0) continue;
             int number = row.getRowNum() + 1;
             String old = device(value(row, 2));
-            if (old.isEmpty()) continue;
             String ip = value(row, 3);
+            remember(excelNames, ip, old);
+            if (old.isEmpty()) continue;
             String name = namesByIp.getOrDefault(ip, old);
             add(excel, name, ip, EXCEL, number, number);
             if (!name.equals(old)) add(previousNames, old, ip, EXCEL, number, number);
@@ -95,6 +98,7 @@ final class DtacDatabase {
                 String ip = (pair.group(3) == null ? pair.group(4) : pair.group(3)).trim();
                 if (row == 1 && raw.equalsIgnoreCase("Device Name") && ip.equalsIgnoreCase("IP")) continue;
                 String name = device(raw);
+                remember(csvNames, ip, name);
                 add(csv, name, ip, FILE, row, lastExcelRow + row);
                 if (!name.isEmpty() && !ip.isEmpty()) {
                     namesByIp.merge(ip, name, (a, b) -> a.equals(b) ? a : "");
@@ -103,6 +107,27 @@ final class DtacDatabase {
         }
         // Only one-to-one pairs may rename an Excel target. Never change its IP.
         namesByIp.entrySet().removeIf(e -> e.getValue().isEmpty() || !csv.get(e.getValue()).ip.equals(e.getKey()));
+    }
+
+    // Empty marks an ambiguous or unsupported row. Such rows must never be rewritten.
+    private static void remember(Map<String, String> names, String ip, String name) {
+        if (!ip.isEmpty()) names.merge(ip, name, (a, b) -> a.equals(b) ? a : "");
+    }
+
+    String excelName(String ip) { return excelNames.get(ip); }
+    String csvName(String ip) { return csvNames.get(ip); }
+
+    boolean needsUpdate(String ip, String name) {
+        return (excelNames.containsKey(ip) && !name.equals(excelName(ip)))
+                || (csvNames.containsKey(ip) && !name.equals(csvName(ip)));
+    }
+
+    String renameConflict(String ip, String name) {
+        if ("".equals(excelName(ip)) || "".equals(csvName(ip))) return "AMBIGUOUS_IP";
+        for (Address owner : new Address[]{excel.get(name), previousNames.get(name), csv.get(name)}) {
+            if (owner != null && !ip.equals(owner.ip)) return "NAME_IN_USE";
+        }
+        return "";
     }
 
     String seedName(Row row) {

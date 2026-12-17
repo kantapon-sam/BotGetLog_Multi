@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 /** Regenerate an optical report without starting the collector or opening the workbook. */
 public final class DtacRingExport {
@@ -70,7 +72,22 @@ public final class DtacRingExport {
         if (logs.isEmpty()) throw new IOException("No collected logs in this run.");
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         Path output = Files.createDirectory(run.resolve("LLDP_Neighbor_" + stamp));
-        Link_Optical.processFiles(logs.toArray(new File[0]), output.toFile(), false);
+        Link_Optical.processFiles(logs.toArray(new File[0]), output.toFile(), false, names(run));
         return output;
+    }
+
+    // Use this run's decisions for manual re-export even after a later inventory change.
+    private static Map<String, String> names(Path run) throws IOException {
+        Map<String, String> names = new HashMap<>();
+        Path history = run.resolve("Name_Aliases.csv");
+        if (!Files.isRegularFile(history)) return names;
+        for (String line : Files.readAllLines(history, StandardCharsets.UTF_8)) {
+            String[] fields = line.split(",", -1);
+            if (fields.length != 2) continue;
+            String previous = DtacDatabase.device(fields[0]);
+            String name = DtacDatabase.device(fields[1]);
+            if (!previous.isEmpty() && !name.isEmpty() && !previous.equals(name)) names.put(previous, name);
+        }
+        return names;
     }
 }

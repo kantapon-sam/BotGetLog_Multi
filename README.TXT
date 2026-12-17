@@ -24,7 +24,10 @@ DTAC LLDP Auto:
 - Select Y on starting LLDP-Link_OPTIC rows in deviceList_DTAC. All DTAC rows can supply addresses.
 - Put DTAC_Database.csv (Device Name,IP) beside the JAR. A unique name/IP pair sets the name for that IP.
 - Excel still selects the IP and row. If the CSV pair is missing or ambiguous, the Excel name stays in use.
-- Restart LLDP Auto after edits. A log must contain the expected device prompt and complete commands.
+- Close Excel and CSV before starting. After a fresh collection, matching command prompts and a verified
+  local loopback IP allow Auto to correct existing names in Excel, CSV, log filenames and reports.
+- Check Name_Updates.csv in the run folder. Changed inputs are backed up in _output/System_Log/Input_Backup.
+- Original log text is preserved. Reused logs never change the inputs.
 - Complete logs from today in _output/Total_Log or earlier Auto runs are reused before SSH.
 - Leave login blank to check local logs. Only missing or incomplete nodes need collection.
 - Unreachable nodes go to the bounded network retry queue without a confirmation dialog.

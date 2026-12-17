@@ -846,6 +846,10 @@ public class BotGetLog_DTAC {
             if (complete && task.ringStore != null) {
                 try {
                     task.capture = task.ringStore.inspect(task, latestLog, false);
+                    if (task.capture == null && !task.renameIssue.isEmpty()) {
+                        return TaskRunResult.failure(task, FailureType.COMMAND_INCOMPLETE,
+                                "Device identity requires review: " + task.renameIssue, attempt, latestLog);
+                    }
                     complete = task.capture != null;
                     if (complete) latestLog = task.capture.file;
                 } catch (IOException | RuntimeException ex) {
@@ -2102,7 +2106,10 @@ public class BotGetLog_DTAC {
                     + "Auto follows all reachable AG / CO / AC peers,<br>"
                     + "including other rings sharing these nodes.<br>"
                     + "Device names: DTAC_Database.csv by IP first.<br>"
-                    + "IP lookup: deviceList_DTAC, then DTAC_Database.csv.</html>"), BorderLayout.CENTER);
+                    + "IP lookup: deviceList_DTAC, then DTAC_Database.csv.<br>"
+                    + "<b>Close Excel and CSV before starting.</b><br>"
+                    + "Auto updates names in both files and logs after<br>"
+                    + "verifying live prompts and the loopback IP.</html>"), BorderLayout.CENTER);
             panel.add(mode, BorderLayout.SOUTH);
         }
 
@@ -2393,6 +2400,8 @@ public class BotGetLog_DTAC {
         final Path logDirectory;
         final DtacLogStore ringStore;
         DtacLogStore.Capture capture;
+        String observedName = "";
+        String renameIssue = "";
 
         DeviceTask(int rowNum, String group, String deviceName, String ip, String cmdSet,
                    List<String> cmdSetCandidates, List<String> firstCommands, List<String> lastCommands) {

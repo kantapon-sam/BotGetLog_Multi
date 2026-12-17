@@ -229,6 +229,11 @@ public class Link_Optical {
     }
 
     public static ProcessResult processFiles(File[] inputFiles, File outputDir, boolean showDialogs) throws Exception {
+        return processFiles(inputFiles, outputDir, showDialogs, java.util.Collections.emptyMap());
+    }
+
+    public static ProcessResult processFiles(File[] inputFiles, File outputDir, boolean showDialogs,
+                                             Map<String, String> deviceNames) throws Exception {
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss");
         String file_fail = "";
 
@@ -303,6 +308,9 @@ public class Link_Optical {
                     for (String legacyRow : chunk.split("\\r?\\n")) {
                         if (legacyRow.trim().isEmpty()) continue;
                         String[] values = splitCsvLineSimple(legacyRow);
+                        if (!deviceNames.isEmpty() && values.length > 5) {
+                            legacyRow = renamedDevices(legacyRow, values, deviceNames);
+                        }
                         if (pathOutput.contains("_J-LLDP-Link_OPTIC_") && values.length > 0) {
                             juniperNames.add(normalizeJuniperIdentity(values[0]));
                         }
@@ -595,6 +603,25 @@ public class Link_Optical {
             return name.substring(0, name.length() - 4);
         }
         return name;
+    }
+
+    private static String renamedDevices(String line, String[] values, Map<String, String> names) {
+        boolean changed = false;
+        for (int i : new int[]{0, 5}) {
+            String original = values[i].trim().split("\\.", 2)[0].toUpperCase(java.util.Locale.ROOT);
+            String name = names.get(original);
+            if (name != null) {
+                values[i] = name;
+                changed = true;
+            }
+        }
+        if (!changed) return line;
+        String[] escaped = values.clone();
+        for (int i = 0; i < escaped.length; i++) {
+            String value = escaped[i];
+            if (value.contains(",") || value.contains("\"")) escaped[i] = "\"" + value.replace("\"", "\"\"") + "\"";
+        }
+        return String.join(",", escaped);
     }
 
     private static String[] splitCsvLineSimple(String line) {

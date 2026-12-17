@@ -27,6 +27,7 @@ final class DtacRing {
     DtacRingLogin login;
     private final Map<String, String> seeds = new LinkedHashMap<>();
     private final DtacDatabase database;
+    private final DtacRenames renames;
     private final TaskValidationInfo validation;
     private final Map<String, String> status = new LinkedHashMap<>();
     private final Map<String, String> parents = new LinkedHashMap<>();
@@ -48,6 +49,7 @@ final class DtacRing {
         Sheet sheet = workbook.getSheet(DtacDatabase.EXCEL);
         if (sheet == null) throw new IOException("Missing deviceList_DTAC");
         database = new DtacDatabase(sheet, file);
+        renames = new DtacRenames(file, database);
         for (Row row : sheet) {
             if (row.getRowNum() == 0 || !BotGetLog_DTAC.shouldRunDeviceRow(row)) continue;
             String name = database.seedName(row);
@@ -77,6 +79,7 @@ final class DtacRing {
         store.index(root);
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         output = Files.createDirectory(root.resolve(stamp));
+        renames.loadAliases(output);
         Files.createDirectory(output.resolve("Total_Log"));
         System.out.println("[RING] Output " + output);
         List<DeviceTask> batch = new ArrayList<>();
@@ -123,6 +126,7 @@ final class DtacRing {
     private List<DeviceTask> expandMergedLinks() throws IOException {
         if (merged.isEmpty()) return Collections.emptyList();
         BotGetLog_DTAC.ringProgress = "Merging LLDP links from " + logs.size() + " logs";
+        resolveLinks();
         // Keep the cumulative link table available between rounds. The five full
         // optical reports only need to parse the entire data set once, at the end.
         writeLinks();
@@ -152,14 +156,35 @@ final class DtacRing {
     }
 
     void failed(DeviceTask task, String reason) {
-        status.put(task.deviceName, reason);
+        renames.record(task, false);
+        status.put(task.deviceName, task.renameIssue.isEmpty() ? reason : "NAME_REVIEW");
     }
 
     void completed(DeviceTask task, Capture capture) {
+        renames.record(task, true);
         logs.put(task.deviceName, capture);
         links.put(task.deviceName, capture.peers);
         status.put(task.deviceName, capture.peers.isEmpty() ? "NO_RING_NEIGHBOR" : "COLLECTED");
         merged.add(task);
+    }
+
+    private void resolveLinks() {
+        links.keySet().retainAll(logs.keySet());
+        for (Map.Entry<String, Capture> entry : logs.entrySet()) {
+            String source = entry.getKey();
+            Set<String> peers = new LinkedHashSet<>();
+            for (String raw : entry.getValue().peers) {
+                String key = renames.key(raw, entry.getValue().reused);
+                if (!key.equals(source)) peers.add(key);
+                if (!key.equals(raw) && "NO_IP".equals(status.get(raw))) {
+                    status.remove(raw);
+                    parents.remove(raw);
+                    unresolved--;
+                }
+            }
+            links.put(source, peers);
+            status.put(source, peers.isEmpty() ? "NO_RING_NEIGHBOR" : "COLLECTED");
+        }
     }
 
     private void writeLinks() throws IOException {
@@ -168,17 +193,32 @@ final class DtacRing {
         for (Map.Entry<String, Set<String>> entry : links.entrySet()) {
             for (String peer : entry.getValue()) {
                 boolean reciprocal = links.getOrDefault(peer, Collections.emptySet()).contains(entry.getKey());
-                edges.add(entry.getKey() + "," + peer + "," + (reciprocal ? "Y" : "N"));
+                edges.add(renames.display(entry.getKey()) + "," + renames.display(peer) + "," + (reciprocal ? "Y" : "N"));
             }
         }
         Files.write(output.resolve("Ring_Links.csv"), edges, StandardCharsets.UTF_8);
     }
 
     boolean needsReview() {
-        return unresolved > 0 || logs.size() != status.size() || status.containsValue("NO_RING_NEIGHBOR");
+        return renames.needsReview() || unresolved > 0 || logs.size() != status.size() || status.containsValue("NO_RING_NEIGHBOR");
     }
 
     String finish(boolean stopped) throws Exception {
+        renames.finish(output, stopped, store, logs, status);
+        resolveLinks();
+        Map<String, String> aliases = new LinkedHashMap<>();
+        for (Capture capture : logs.values()) {
+            for (String raw : capture.peers) {
+                String name = renames.display(renames.key(raw, capture.reused));
+                if (!raw.equals(name)) aliases.put(raw, name);
+            }
+        }
+        if (!aliases.isEmpty()) {
+            List<String> rows = new ArrayList<>();
+            rows.add("Reported Name,Current Name");
+            aliases.forEach((old, current) -> rows.add(old + "," + current));
+            Files.write(output.resolve("Name_Aliases.csv"), rows, StandardCharsets.UTF_8);
+        }
         List<String> members = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         members.add("Device Name,IP,Found From,IP Source,Source Row,Log Number,Status,Log File,Log Source,SHA256 Base64URL");
@@ -187,7 +227,7 @@ final class DtacRing {
             Address a = database.lookup(name);
             String result = status.get(name);
             Capture capture = logs.get(name);
-            members.add(String.join(",", name, a.ip, parents.get(name), a.source,
+            members.add(String.join(",", renames.display(name), a.ip, renames.display(parents.get(name)), a.source,
                     a.row == 0 ? "" : String.valueOf(a.row), capture == null ? scheduledNumber(a, result) : capture.row, result,
                     capture == null ? "" : capture.file.getName(),
                     capture == null ? "" : capture.reused ? "REUSED" : "NEW",
@@ -197,7 +237,7 @@ final class DtacRing {
             }
             for (String peer : links.getOrDefault(name, Collections.emptySet())) {
                 if (!database.lookup(peer).error.isEmpty() || "DUPLICATE_IP".equals(status.get(peer))) {
-                    missing.add(name + "," + peer + "," + status.get(peer));
+                    missing.add(renames.display(name) + "," + peer + "," + status.get(peer));
                 }
             }
         }
@@ -208,11 +248,11 @@ final class DtacRing {
                 : stopped ? "Stopped" : "LLDP discovery finished")
                 + " | Collected " + logs.size() + " | Reused " + reused + " | New " + (logs.size() - reused)
                 + " | Unresolved " + unresolved
-                + " | Other failures " + (status.size() - logs.size() - unresolved) + "\n" + output;
+                + " | Other failures " + (status.size() - logs.size() - unresolved) + renames.summary() + "\n" + output;
         Files.write(output.resolve("Summary.txt"), Collections.singletonList(summary), StandardCharsets.UTF_8);
         if (!logs.isEmpty()) {
             File[] files = logs.values().stream().map(c -> c.file).toArray(File[]::new);
-            Link_Optical.processFiles(files, output.resolve("LLDP_Neighbor").toFile(), false);
+            Link_Optical.processFiles(files, output.resolve("LLDP_Neighbor").toFile(), false, aliases);
         }
         return summary;
     }

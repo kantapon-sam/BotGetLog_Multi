@@ -37,13 +37,15 @@ final class DtacLogStore {
         final String digest;
         final String row;
         final boolean reused;
+        final String name;
 
-        Capture(File file, Set<String> peers, String digest, String row, boolean reused) {
+        Capture(File file, Set<String> peers, String digest, String row, boolean reused, String name) {
             this.file = file;
             this.peers = peers;
             this.digest = digest;
             this.row = row;
             this.reused = reused;
+            this.name = name;
         }
     }
 
@@ -111,6 +113,10 @@ final class DtacLogStore {
     // Fresh writes stay in the run's private directory until complete. Failed retries can
     // never archive an unrelated device or day in the shared Total_Log.
     Capture inspect(DeviceTask task, File file, boolean reused) throws IOException {
+        if (!reused) {
+            task.observedName = "";
+            task.renameIssue = "";
+        }
         Matcher m = FILE.matcher(file.getName());
         if (!m.matches() || !task.ip.equals(m.group(2))
                 || (reused && !date.toString().equals(m.group(5))) || SSH_Multi.isActiveLogSession(file)) return null;
@@ -130,15 +136,43 @@ final class DtacLogStore {
         byte[] bytes = Files.readAllBytes(file.toPath());
         String text = new String(bytes, StandardCharsets.UTF_8);
         if (text.indexOf('\033') >= 0) text = ANSI.matcher(text).replaceAll("");
-        if (!complete(text, sequence, task.deviceName, vendor)) return null;
+        DtacIdentity identity = new DtacIdentity(task.ip);
+        if (!complete(text, sequence, identity, vendor)) return null;
+        boolean different = !task.deviceName.equals(identity.name);
+        if (reused && (different || identity.mixed || identity.conflict)) return null;
+        if (!reused && (different || identity.mixed || identity.conflict || database.needsUpdate(task.ip, identity.name))) {
+            task.observedName = identity.name;
+            task.renameIssue = identity.problem();
+            if (task.renameIssue.isEmpty()) task.renameIssue = database.renameConflict(task.ip, identity.name);
+            if (identity.mixed || identity.conflict || (different && !task.renameIssue.isEmpty())) return null;
+        }
         Set<String> peers = new LinkedHashSet<>();
         try (BufferedReader reader = new BufferedReader(new StringReader(text))) {
             for (String raw : Check_Link_Optical.dtacNeighbors(reader, filename)) {
-                String name = database.peerName(DtacDatabase.device(raw));
-                if (!name.isEmpty() && !name.equals(task.deviceName)) peers.add(name);
+                String name = DtacDatabase.device(raw);
+                if (!name.isEmpty() && !name.equals(task.deviceName) && !name.equals(identity.name)) peers.add(name);
             }
         }
         if (bytes.length != size || file.length() != size || file.lastModified() != modified) return null;
+        Capture capture = new Capture(file, peers, digest(bytes), m.group(1), reused, identity.name);
+        // The coordinator checks for two IPs claiming the same new name before publishing either.
+        if (different || (!task.observedName.isEmpty() && task.renameIssue.isEmpty())) return capture;
+        return publish(capture, filename, bytes);
+    }
+
+    Capture publishRenamed(Capture capture) throws IOException {
+        String old = capture.file.getName();
+        Matcher m = FILE.matcher(old);
+        if (!m.matches() || capture.reused || SSH_Multi.isActiveLogSession(capture.file)) {
+            throw new IOException("Invalid pending rename");
+        }
+        byte[] bytes = Files.readAllBytes(capture.file.toPath());
+        if (!capture.digest.equals(digest(bytes))) throw new IOException("Log changed before rename");
+        return publish(capture, old.substring(0, m.start(3)) + capture.name + old.substring(m.end(3)), bytes);
+    }
+
+    private Capture publish(Capture capture, String filename, byte[] bytes) throws IOException {
+        File file = capture.file;
         Path path = file.toPath();
         if (!shared.equals(path.getParent()) || !filename.equals(file.getName())) {
             Path dest = shared.resolve(filename);
@@ -146,7 +180,7 @@ final class DtacLogStore {
                 String base = filename.replaceFirst("(?:_run\\d+)?\\.txt$", "");
                 dest = shared.resolve(base + "_run" + System.currentTimeMillis() + ".txt");
             }
-            if (reused) {
+            if (capture.reused) {
                 // Keep the old run and its manual re-export intact.
                 Files.write(dest, bytes, StandardOpenOption.CREATE_NEW);
             } else {
@@ -154,10 +188,10 @@ final class DtacLogStore {
             }
             file = dest.toFile();
         }
-        return new Capture(file, peers, digest(bytes), m.group(1), reused);
+        return new Capture(file, capture.peers, capture.digest, capture.row, capture.reused, capture.name);
     }
 
-    private static boolean complete(String text, List<String> commands, String name, String vendor) throws IOException {
+    private static boolean complete(String text, List<String> commands, DtacIdentity identity, String vendor) throws IOException {
         if (FAILED.matcher(text).find() || BotGetLog_DTAC.containsConnectFailureText(text)) return false;
         int step = 0;
         boolean identified = false;
@@ -173,19 +207,21 @@ final class DtacLogStore {
                     continue;
                 }
                 String expected = commands.get(step);
+                identity.line(line, step == 0);
                 if (!line.regionMatches(true, Math.max(0, line.length() - expected.length()), expected, 0, expected.length())) continue;
                 Matcher echo = ECHO.matcher(line);
                 if (echo.matches() && expected.equalsIgnoreCase(echo.group(4))) {
                     boolean zte = echo.group(3) != null;
                     if (zte != "ZTE".equals(vendor)) return false;
                     String prompt = zte ? echo.group(3) : echo.group(1) != null ? echo.group(1) : echo.group(2);
-                    if (!name.equals(DtacDatabase.device(prompt))) return false;
+                    identity.prompt(prompt, !zte || line.charAt(prompt.length()) == '#');
                     identified = true;
                     closingEcho = true;
                 } else if (expected.equalsIgnoreCase(line)) {
                     closingEcho = false;
                     if (step == commands.size() - 1) closingLines.add(line);
                 } else continue;
+                identity.command(expected);
                 step++;
             }
         }
