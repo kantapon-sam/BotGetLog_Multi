@@ -1,6 +1,6 @@
 {
-  "version": "1.2.48",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.48/BotGetLog_Multi-dist-1.2.48.zip",
-  "sha256": "8bcdee3c51351cf7f0f5f4c227fc31ab1cf64c2f660c7c4ed8435e8c23b2747d",
-  "notes": "Released 1.2.48: DTAC LLDP Auto defers unreachable nodes to network retries without blocking the next node."
+  "version": "1.2.49",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.49/BotGetLog_Multi-dist-1.2.49.zip",
+  "sha256": "20bafe028ed7a69165eaa6c3ba7237376c809b50525a9a124a9cb3740f404f6b",
+  "notes": "Released 1.2.49: DTAC LLDP Auto uses device names from DTAC_Database.csv by IP and recovers verified logs with old filenames."
 }
