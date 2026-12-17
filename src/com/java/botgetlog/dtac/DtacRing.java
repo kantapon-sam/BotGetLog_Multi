@@ -75,7 +75,7 @@ final class DtacRing {
     List<DeviceTask> begin(Path root) throws IOException {
         if (initial != null) return initial;
         Files.createDirectories(root);
-        BotGetLog_DTAC.ringProgress = "Checking today's LLDP logs";
+        BotGetLog_DTAC.ringProgress = "Checking saved LLDP logs";
         store.index(root);
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         output = Files.createDirectory(root.resolve(stamp));

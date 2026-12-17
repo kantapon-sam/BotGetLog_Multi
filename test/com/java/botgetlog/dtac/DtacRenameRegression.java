@@ -104,9 +104,14 @@ public final class DtacRenameRegression {
             check(s.getRow(1).getCell(2).toString().equals("NEW1-AC-01") && s.getRow(2).getCell(2).toString().equals("NEW2-AG-01"), "names in C");
             check(s.getRow(1).getCell(3).toString().equals("192.0.2.1") && s.getRow(1).getCell(4).toString().equals(ZTE)
                     && s.getRow(3).getCell(0).toString().equals("N") && saved.getSheet("Custom").getRow(0).getCell(0).toString().equals("KEEP"), "unrelated data");
-            DtacRing next = new DtacRing(csv, saved, LocalDate.of(2026, 12, 17));
+            // Keep the history only under an earlier run date, independent of the test machine's clock.
+            String yesterday = LocalDate.now().minusDays(1).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            Path archived = Files.createDirectory(out.getParent().resolve(yesterday + "_080000_000"));
+            Files.move(out.resolve("Name_Updates.csv"), archived.resolve("Name_Updates.csv"));
+            DtacRing next = new DtacRing(csv, saved, LocalDate.of(2026, 12, 18));
             check(begin(next).isEmpty() && next.reusedCount() == 2, "next run reuses new names");
             check(next.finish(false).contains("Unresolved 0") && !next.needsReview(), "cached neighbor names stay resolved");
+            Files.move(archived.resolve("Name_Updates.csv"), out.resolve("Name_Updates.csv"));
         }
         check(read(out.resolve("Name_Updates.csv")).contains("OLD1-AC-01,NEW1-AC-01,UPDATED"), "history");
         check(!read(out.resolve("Ring_Members.csv")).contains("OLD") && read(out.resolve("Ring_Links.csv")).contains("NEW1-AC-01,NEW2-AG-01,Y"), "current Ring names");

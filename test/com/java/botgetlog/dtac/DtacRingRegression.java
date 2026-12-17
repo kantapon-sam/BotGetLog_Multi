@@ -97,6 +97,10 @@ public final class DtacRingRegression {
             DtacRing warm = new DtacRing(csv, book, day);
             check(warm.begin(runs).isEmpty() && warm.reusedCount() == 4, "complete ring needs no login or SSH");
             check(warm.finish(false).contains("Reused 4 | New 0"), "only reachable cached logs count");
+            DtacRing later = new DtacRing(csv, book, day.plusMonths(1));
+            check(later.begin(runs).isEmpty() && later.reusedCount() == 4,
+                    "a later run must follow all cached Huawei and ZTE peers without SSH");
+            check(later.finish(false).contains("Reused 4 | New 0"), "cross-day ring export");
             Path original = shared.resolve(log.getName());
             String valid = read(original);
             Path legacy = Files.createDirectories(runs.resolve("20261213_080000_001/Total_Log"));
@@ -113,7 +117,7 @@ public final class DtacRingRegression {
             Files.write(secondLog, zteText.replace("show lldp neighbor brief", "show clock").getBytes(StandardCharsets.UTF_8));
             devices.getRow(2).getCell(0).setCellValue("Y");
             devices.getRow(2).getCell(4).setCellValue(ZTE);
-            DtacRing partial = new DtacRing(csv, book, day);
+            DtacRing partial = new DtacRing(csv, book, day.plusDays(1));
             DeviceTask missingTask = only(partial.begin(runs));
             check(partial.reusedCount() == 1 && missingTask.ip.equals(second.ip), "reuse legacy seed and run only incomplete seed");
             check(Files.exists(old) && Files.exists(shared.resolve(old.getFileName())), "import without moving previous log");
@@ -139,18 +143,34 @@ public final class DtacRingRegression {
             Files.write(shared.resolve(log.getName().replace("[2]", "[7]")), valid.replace("quit", "").getBytes(StandardCharsets.UTF_8));
             Files.write(shared.resolve(log.getName().replace("[2]", "[8]")), (valid + "[ERROR] incomplete\n").getBytes(StandardCharsets.UTF_8));
             devices.getRow(2).getCell(0).setCellValue("N");
-            DtacRing reject = new DtacRing(csv, book, day);
+            for (String invalid : Arrays.asList("2026-12-15", "2026-02-30")) {
+                Files.write(shared.resolve(log.getName().replace("2026-12-13", invalid)), valid.getBytes(StandardCharsets.UTF_8));
+            }
+            DtacRing reject = new DtacRing(csv, book, day.plusDays(1));
             check(only(reject.begin(runs)).ip.equals(first.ip) && reject.reusedCount() == 0,
-                    "skip wrong prompt, device, IP, truncated and failed logs");
+                    "skip wrong prompt, device, IP, future, malformed, truncated and failed logs");
             devices.getRow(1).getCell(0).setCellValue("N");
             devices.getRow(3).getCell(0).setCellValue("Y");
             devices.getRow(3).getCell(4).setCellValue("LLDP-Link_OPTIC");
+            Path emptyRuns = root.resolve("isolated/DTAC_Ring");
             DtacRing backupSeed = new DtacRing(csv, book, day.plusDays(1));
-            DeviceTask csvSeed = only(backupSeed.begin(runs));
+            DeviceTask csvSeed = only(backupSeed.begin(emptyRuns));
             check("10.0.0.3".equals(csvSeed.ip), "CSV resolves selected blank IP");
             check(csvSeed.rowNum == 10003 && find.invoke(null, csvSeed) == null, "previous runs cannot satisfy a new task");
             backupSeed.failed(csvSeed, "NETWORK_FAILED");
             check(backupSeed.finish(false).contains("Collected 0"), "failed task must not expand from old logs");
+            Path archive = Files.createDirectories(emptyRuns.resolveSibling("Total_Log"));
+            String firstName = log.getName();
+            Path newest = archive.resolve(firstName.replace("2026-12-13", "2026-12-14"));
+            Files.write(newest, valid.getBytes(StandardCharsets.UTF_8));
+            Path older = Files.write(archive.resolve(firstName), huawei(first).getBytes(StandardCharsets.UTF_8));
+            Files.setLastModifiedTime(newest, java.nio.file.attribute.FileTime.fromMillis(1));
+            Path incomplete = archive.resolve(firstName.replace("2026-12-13", "2026-12-15"));
+            Files.write(incomplete, valid.replace("quit", "").getBytes(StandardCharsets.UTF_8));
+            DtacLogStore store = new DtacLogStore(book, day.plusDays(2), new DtacDatabase(devices, csv));
+            store.index(emptyRuns);
+            check(store.existing(first).file.toPath().equals(newest), "newest complete capture by log date wins");
+            check(Files.exists(older) && Files.exists(incomplete), "preserve other captures");
             databaseNames(Files.createDirectory(root.resolve("renames")), day);
             System.out.println("PASS DTAC LLDP ring");
         } finally {

@@ -28,7 +28,9 @@ DTAC LLDP Auto:
   local loopback IP allow Auto to correct existing names in Excel, CSV, log filenames and reports.
 - Check Name_Updates.csv in the run folder. Changed inputs are backed up in _output/System_Log/Input_Backup.
 - Original log text is preserved. Reused logs never change the inputs.
-- Complete logs from today in _output/Total_Log or earlier Auto runs are reused before SSH.
+- Auto checks _output/Total_Log and earlier Auto runs before SSH, including previous days.
+  It uses the newest complete matching log by filename date, then modification time.
+  For a fresh collection, move all matching logs out of both locations before starting.
 - Leave login blank to check local logs. Only missing or incomplete nodes need collection.
 - Unreachable nodes go to the bounded network retry queue without a confirmation dialog.
 - Shared nodes can lead to other rings. See _output/DTAC_Ring for reports.

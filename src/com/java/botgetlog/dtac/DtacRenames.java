@@ -36,11 +36,12 @@ final class DtacRenames {
     }
 
     // A reused neighbor table can still contain yesterday's spelling after both inputs changed.
-    // Only use a same-day correction if the current inventory confirms its IP and no longer uses the old name.
+    // A prior correction still needs a unique current IP and an unused old name.
     void loadAliases(Path run) throws IOException {
-        String prefix = run.getFileName().toString().substring(0, 8);
-        try (DirectoryStream<Path> runs = Files.newDirectoryStream(run.getParent(), prefix + "_*")) {
+        try (DirectoryStream<Path> runs = Files.newDirectoryStream(run.getParent())) {
             for (Path previous : runs) {
+                String stamp = previous.getFileName().toString();
+                if (!stamp.matches("\\d{8}_\\d{6}_\\d{3}") || stamp.compareTo(run.getFileName().toString()) >= 0) continue;
                 Path history = previous.resolve("Name_Updates.csv");
                 if (!Files.isDirectory(previous, LinkOption.NOFOLLOW_LINKS)
                         || !Files.isRegularFile(history, LinkOption.NOFOLLOW_LINKS)) continue;

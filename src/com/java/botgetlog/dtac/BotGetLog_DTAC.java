@@ -2101,7 +2101,7 @@ public class BotGetLog_DTAC {
         if (follow != null) {
             JPanel mode = new JPanel(new BorderLayout());
             mode.add(follow, BorderLayout.NORTH);
-            mode.add(new JLabel("<html>Auto reuses today's complete logs first.<br>"
+            mode.add(new JLabel("<html>Auto reuses complete logs across days.<br>"
                     + "Leave login blank to check for missing logs.<br>"
                     + "Auto follows all reachable AG / CO / AC peers,<br>"
                     + "including other rings sharing these nodes.<br>"
