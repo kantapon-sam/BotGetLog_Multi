@@ -50,7 +50,7 @@ final class DtacRing {
         database = new DtacDatabase(sheet, file);
         for (Row row : sheet) {
             if (row.getRowNum() == 0 || !BotGetLog_DTAC.shouldRunDeviceRow(row)) continue;
-            String name = DtacDatabase.device(DtacDatabase.value(row, 2));
+            String name = database.seedName(row);
             if (name.isEmpty()) continue;
             for (int i = 4; i < row.getLastCellNum(); i++) {
                 String cmd = DtacDatabase.value(row, i);
@@ -66,7 +66,7 @@ final class DtacRing {
         if (validation.firstCommands.isEmpty() || validation.lastCommands.isEmpty()) {
             throw new IOException("LLDP-Link_OPTIC commands missing from cmdSet.");
         }
-        store = new DtacLogStore(workbook, date);
+        store = new DtacLogStore(workbook, date, database);
         threads = BotGetLog_DTAC.readThreadCount(workbook);
     }
 

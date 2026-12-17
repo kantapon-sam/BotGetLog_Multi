@@ -378,7 +378,7 @@ public class StopProgram extends JFrame implements ActionListener {
             progressLabel.setText(BotGetLog_DTAC.ringProgress);
             progressBar.setString(total == 0 ? "Processing local logs" : done + " / " + total + " collection tasks completed");
             lblEtaValue.setText("Additional peers are added after each LLDP round");
-            lblRemainingValue.setText("IP lookup: deviceList_DTAC, then DTAC_Database.csv");
+            lblRemainingValue.setText("Names by IP: DTAC_Database.csv first, then deviceList_DTAC");
         }
 
         if (shouldShowFinished(total, done, runFullyCompleted, finishedShown)

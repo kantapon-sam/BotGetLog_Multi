@@ -22,7 +22,9 @@ How to run:
 DTAC LLDP Auto:
 - Open BotGetLog [DTAC] and enable LLDP Auto to follow AG, CO and AC neighbors.
 - Select Y on starting LLDP-Link_OPTIC rows in deviceList_DTAC. All DTAC rows can supply addresses.
-- Add missing names and IPs to DTAC_Database.csv (Device Name,IP) beside the JAR.
+- Put DTAC_Database.csv (Device Name,IP) beside the JAR. A unique name/IP pair sets the name for that IP.
+- Excel still selects the IP and row. If the CSV pair is missing or ambiguous, the Excel name stays in use.
+- Restart LLDP Auto after edits. A log must contain the expected device prompt and complete commands.
 - Complete logs from today in _output/Total_Log or earlier Auto runs are reused before SSH.
 - Leave login blank to check local logs. Only missing or incomplete nodes need collection.
 - Unreachable nodes go to the bounded network retry queue without a confirmation dialog.

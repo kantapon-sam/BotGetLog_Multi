@@ -2101,6 +2101,7 @@ public class BotGetLog_DTAC {
                     + "Leave login blank to check for missing logs.<br>"
                     + "Auto follows all reachable AG / CO / AC peers,<br>"
                     + "including other rings sharing these nodes.<br>"
+                    + "Device names: DTAC_Database.csv by IP first.<br>"
                     + "IP lookup: deviceList_DTAC, then DTAC_Database.csv.</html>"), BorderLayout.CENTER);
             panel.add(mode, BorderLayout.SOUTH);
         }

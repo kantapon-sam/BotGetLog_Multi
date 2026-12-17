@@ -28,6 +28,7 @@ final class DtacLogStore {
     private final Map<String, List<File>> index = new HashMap<>();
     private final Map<String, List<String>> commands = new HashMap<>();
     private final LocalDate date;
+    private final DtacDatabase database;
     private Path shared;
 
     static final class Capture {
@@ -46,8 +47,9 @@ final class DtacLogStore {
         }
     }
 
-    DtacLogStore(Workbook workbook, LocalDate date) throws IOException {
+    DtacLogStore(Workbook workbook, LocalDate date, DtacDatabase database) throws IOException {
         this.date = date;
+        this.database = database;
         Sheet sheet = workbook.getSheet("cmdSet");
         if (sheet == null || sheet.getRow(0) == null) throw new IOException("Missing cmdSet sheet");
         for (int c = 0; c < sheet.getRow(0).getLastCellNum(); c++) {
@@ -88,7 +90,7 @@ final class DtacLogStore {
             for (Path path : stream) {
                 Matcher m = FILE.matcher(path.getFileName().toString());
                 if (!m.matches() || !date.toString().equals(m.group(5))) continue;
-                String name = DtacDatabase.device(m.group(3));
+                String name = database.logDeviceName(DtacDatabase.device(m.group(3)), m.group(2));
                 if (!name.isEmpty() && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                     index.computeIfAbsent(name + "|" + m.group(2), k -> new ArrayList<>()).add(path.toFile());
                 }
@@ -110,8 +112,16 @@ final class DtacLogStore {
     // never archive an unrelated device or day in the shared Total_Log.
     Capture inspect(DeviceTask task, File file, boolean reused) throws IOException {
         Matcher m = FILE.matcher(file.getName());
-        if (!m.matches() || !task.ip.equals(m.group(2)) || !task.deviceName.equals(DtacDatabase.device(m.group(3)))
+        if (!m.matches() || !task.ip.equals(m.group(2))
                 || (reused && !date.toString().equals(m.group(5))) || SSH_Multi.isActiveLogSession(file)) return null;
+        String recorded = DtacDatabase.device(m.group(3));
+        String filename = file.getName();
+        if (!task.deviceName.equals(recorded)) {
+            // Recover a pre-rename capture only for the old Excel name at this IP.
+            // The command prompts must already contain the current database name.
+            if (!reused || !task.deviceName.equals(database.logDeviceName(recorded, task.ip))) return null;
+            filename = filename.substring(0, m.start(3)) + task.deviceName + filename.substring(m.end(3));
+        }
         String vendor = m.group(4);
         List<String> sequence = commands.get(vendor);
         if (sequence == null) return null;
@@ -123,17 +133,17 @@ final class DtacLogStore {
         if (!complete(text, sequence, task.deviceName, vendor)) return null;
         Set<String> peers = new LinkedHashSet<>();
         try (BufferedReader reader = new BufferedReader(new StringReader(text))) {
-            for (String raw : Check_Link_Optical.dtacNeighbors(reader, file.getName())) {
-                String name = DtacDatabase.device(raw);
+            for (String raw : Check_Link_Optical.dtacNeighbors(reader, filename)) {
+                String name = database.peerName(DtacDatabase.device(raw));
                 if (!name.isEmpty() && !name.equals(task.deviceName)) peers.add(name);
             }
         }
         if (bytes.length != size || file.length() != size || file.lastModified() != modified) return null;
         Path path = file.toPath();
-        if (!shared.equals(path.getParent())) {
-            Path dest = shared.resolve(file.getName());
+        if (!shared.equals(path.getParent()) || !filename.equals(file.getName())) {
+            Path dest = shared.resolve(filename);
             if (Files.exists(dest)) {
-                String base = file.getName().replaceFirst("(?:_run\\d+)?\\.txt$", "");
+                String base = filename.replaceFirst("(?:_run\\d+)?\\.txt$", "");
                 dest = shared.resolve(base + "_run" + System.currentTimeMillis() + ".txt");
             }
             if (reused) {

@@ -33,6 +33,7 @@ public final class DtacRingRegression {
             row(devices, 5, "Y", "", "CPE-ABC1234", "10.0.0.9", HW);
             row(devices, 6, "", "", "XYZ0001-AC-01", "10.0.0.6", "");
             row(devices, 7, "", "", "XYZ0001-AC-01", "10.0.0.7", "");
+            row(devices, 8, "", "", "ABC1234-AG-05", "10.0.0.2", "");
             row(devices, 10000, "Y", "", "ZZZ0001-AG-01", "10.0.0.8", "ZTE-ARP");
             Sheet commands = book.createSheet("cmdSet");
             row(commands, 1, HW, ZTE);
@@ -44,7 +45,7 @@ public final class DtacRingRegression {
             check(read(csv).trim().equals("Device Name,IP"), "template must have two columns");
             String data = "\uFEFFDevice Name,IP\nABC1234-AG-02,10.0.0.22\n\"ABC1234-CO-03\",\"10.0.0.3\"\n"
                     + "ABC1234-AC-04,10.0.0.4\nABC1234-AC-04,10.0.0.4\nXYZ0001-AC-01,10.0.0.11\n"
-                    + "ABC1234-AG-05,10.0.0.2\nABC1234-AG-06,10.0.0.256\nABC1234-AG-07,10.0.0.17\n"
+                    + "ABC1234-AG-06,10.0.0.256\nABC1234-AG-07,10.0.0.17\n"
                     + "ABC1234-AG-07,10.0.0.18\nABC1234-AC-08,10.0.0.8\n";
             Files.write(csv, data.getBytes(StandardCharsets.UTF_8));
             DtacDatabase.ensureTemplate(csv);
@@ -90,7 +91,7 @@ public final class DtacRingRegression {
                     Arrays.asList("unrelated"), StandardCharsets.UTF_8);
             Path repeat = DtacRingExport.export(out);
             check(!repeat.equals(out.resolve("LLDP_Neighbor")) && Files.isDirectory(repeat), "export must be isolated");
-            check(data.equals(read(csv)) && devices.getPhysicalNumberOfRows() == 8, "source files unchanged");
+            check(data.equals(read(csv)) && devices.getPhysicalNumberOfRows() == 9, "source files unchanged");
             check(DtacDatabase.device("CPE-ABC1234-AC-01").isEmpty(), "no embedded names");
             check(DtacDatabase.device("ABC1234-AGG-01").isEmpty(), "no prefix matches");
             DtacRing warm = new DtacRing(csv, book, day);
@@ -150,11 +151,79 @@ public final class DtacRingRegression {
             check(csvSeed.rowNum == 10003 && find.invoke(null, csvSeed) == null, "previous runs cannot satisfy a new task");
             backupSeed.failed(csvSeed, "NETWORK_FAILED");
             check(backupSeed.finish(false).contains("Collected 0"), "failed task must not expand from old logs");
+            databaseNames(Files.createDirectory(root.resolve("renames")), day);
             System.out.println("PASS DTAC LLDP ring");
         } finally {
             try (Stream<Path> paths = Files.walk(root)) {
                 for (Path path : (Iterable<Path>) paths.sorted(Comparator.reverseOrder())::iterator) Files.delete(path);
             }
+        }
+    }
+
+    private static void databaseNames(Path root, LocalDate day) throws Exception {
+        Path csv = root.resolve(DtacDatabase.FILE);
+        Path runs = root.resolve("DTAC_Ring");
+        Path shared = Files.createDirectory(root.resolve("Total_Log"));
+        Path previous = Files.createDirectories(runs.resolve("20261213_120000_000/Total_Log"));
+        String data = "Device Name,IP\n\"new0001-ac-01.example\",\"192.0.2.1\"\nNEW0001-AC-01,192.0.2.1\n"
+                + "NEW0002-AG-01,192.0.2.2\nNEW0003-AG-01,192.0.2.3\nNEW0004-AG-01,192.0.2.3\n"
+                + "NEW0005-CO-01,192.0.2.5\nNEW0005-CO-01,192.0.2.6\n"
+                + "OLD0007-AC-01,192.0.2.8\nNEW0007-AC-01,192.0.2.7\n";
+        Files.write(csv, data.getBytes(StandardCharsets.UTF_8));
+        try (Workbook book = new XSSFWorkbook()) {
+            Sheet sheet = book.createSheet(DtacDatabase.EXCEL);
+            row(sheet, 1, "Run", "Group", "Device", "IP", "Command");
+            row(sheet, 2, "Y", "", "OLD0001-AC-01", "192.0.2.1", ZTE);
+            row(sheet, 3, "N", "", "OLD0002-AG-01", "192.0.2.2", HW);
+            row(sheet, 4, "N", "", "OLD0003-AG-01", "192.0.2.3", HW);
+            row(sheet, 5, "N", "", "OLD0005-CO-01", "192.0.2.5", HW);
+            row(sheet, 6, "N", "", "OLD0007-AC-01", "192.0.2.7", HW);
+            Sheet commands = book.createSheet("cmdSet");
+            row(commands, 1, HW, ZTE);
+            row(commands, 2, "screen-length 0 temporary", "terminal length 0");
+            row(commands, 3, "display lldp neighbor", "show lldp neighbor brief");
+            row(commands, 4, "quit", "quit");
+
+            DtacDatabase db = new DtacDatabase(sheet, csv);
+            check("OLD0003-AG-01".equals(db.seedName(sheet.getRow(3))), "multiple names for IP cannot rename");
+            check("OLD0005-CO-01".equals(db.seedName(sheet.getRow(4))), "multiple IPs for name cannot rename");
+            check("NEW0007-AC-01".equals(db.seedName(sheet.getRow(5)))
+                    && "OLD0007-AC-01".equals(db.peerName("OLD0007-AC-01"))
+                    && "192.0.2.8".equals(db.lookup("OLD0007-AC-01").ip), "reassigned name is a distinct peer");
+            String suffix = "_ZTE-LLDP-Link_OPTIC_2026-12-13.txt";
+            Path old = previous.resolve("[2]192.0.2.1_OLD0001-AC-01" + suffix);
+            String current = "[2]192.0.2.1_NEW0001-AC-01" + suffix;
+            String prompt = "OLD0001-AC-01#";
+            Files.write(old, Arrays.asList(prompt + "terminal length 0", prompt + "show lldp neighbor brief",
+                    prompt + "quit"), StandardCharsets.UTF_8);
+            DtacRing ring = new DtacRing(csv, book, day);
+            DeviceTask seed = only(ring.begin(runs));
+            check(seed.rowNum == 2 && seed.deviceName.equals("NEW0001-AC-01") && seed.ip.equals("192.0.2.1")
+                    && ring.reusedCount() == 0, "use CSV name and Excel address, reject stale prompts");
+            String valid = zte(seed, "OLD0002-AG-01", "NEW0002-AG-01", "OLD0001-AC-01");
+            File fresh = log(seed, ZTE, valid);
+            DeviceTask peer = only(completed(ring, seed, fresh));
+            check(shared.resolve(current).toFile().isFile() && !fresh.exists(), "move verified CSV-named log");
+            check(peer.deviceName.equals("NEW0002-AG-01") && peer.rowNum == 3 && peer.ip.equals("192.0.2.2"),
+                    "old and new neighbor names schedule one task");
+            check(completed(ring, peer, log(peer, HW, huawei(peer, "OLD0001-AC-01"))).isEmpty(), "no alias loop");
+            check(!ring.needsReview() && ring.finish(false).contains("Collected 2"), "renamed ring complete");
+            Path out = seed.logDirectory.getParent();
+            String members = read(out.resolve("Ring_Members.csv"));
+            check(members.contains("NEW0001-AC-01,192.0.2.1,SEED,deviceList_DTAC,2,2,COLLECTED," + current)
+                    && !members.contains("OLD000"), "report uses current names with original Excel rows");
+            String edges = read(out.resolve("Ring_Links.csv"));
+            check(edges.contains("NEW0001-AC-01,NEW0002-AG-01,Y") && !edges.contains("OLD000")
+                    && !edges.contains("NEW0001-AC-01,NEW0001-AC-01"), "reciprocal links without self or aliases");
+
+            Files.delete(shared.resolve(current));
+            Files.write(old, valid.getBytes(StandardCharsets.UTF_8));
+            DtacRing recover = new DtacRing(csv, book, day);
+            check(recover.begin(runs).isEmpty() && recover.reusedCount() == 2, "recover prior log without SSH");
+            check(valid.equals(read(old)) && valid.equals(read(shared.resolve(current))), "copy verified bytes under new name");
+            check(recover.finish(false).contains("Reused 2"), "recovered logs export");
+            check(data.equals(read(csv)) && "OLD0001-AC-01".equals(sheet.getRow(1).getCell(2).getStringCellValue()),
+                    "do not rewrite operator inputs");
         }
     }
 

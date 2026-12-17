@@ -45,6 +45,7 @@ public final class ReleaseInstallRegression {
         Path input = target.resolve("UserInterface_Input.xlsx");
         try (Workbook book = new XSSFWorkbook()) {
             book.createSheet("deviceList_TRUE").createRow(0).createCell(0).setCellValue("KEEP-INVENTORY");
+            book.createSheet("deviceList_DTAC").createRow(1).createCell(2).setCellValue("OLD0001-AC-01");
             book.createSheet("Credentials").createRow(0).createCell(0).setCellValue("SYNTHETIC-CREDENTIAL-SENTINEL");
             book.createSheet("CustomData").createRow(0).createCell(0).setCellValue("KEEP-CUSTOM-DATA");
             book.createSheet("cmdSet").createRow(0).createCell(0).setCellValue("OLD-COMMANDS");
@@ -120,6 +121,8 @@ public final class ReleaseInstallRegression {
         }
         try (Workbook book = WorkbookFactory.create(input.toFile())) {
             require("KEEP-INVENTORY".equals(book.getSheet("deviceList_TRUE").getRow(0).getCell(0).getStringCellValue()), "Inventory lost");
+            require("OLD0001-AC-01".equals(book.getSheet("deviceList_DTAC").getRow(1).getCell(2).getStringCellValue()),
+                    "DTAC inventory changed during installation");
             require("SYNTHETIC-CREDENTIAL-SENTINEL".equals(book.getSheet("Credentials").getRow(0).getCell(0).getStringCellValue()), "Credentials lost");
             require("KEEP-CUSTOM-DATA".equals(book.getSheet("CustomData").getRow(0).getCell(0).getStringCellValue()), "Custom sheet lost");
             require(book.getSheet("cmdSet").getLastRowNum() > 0, "Command set not synchronized");

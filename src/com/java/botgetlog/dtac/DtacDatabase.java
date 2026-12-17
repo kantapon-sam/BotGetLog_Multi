@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Read-only address book. An Excel address always has priority over the CSV. */
+/** Excel supplies the selected IP and log row. A unique CSV pair supplies its current name. */
 final class DtacDatabase {
     static final String FILE = "DTAC_Database.csv";
     static final String EXCEL = "deviceList_DTAC";
@@ -41,7 +41,9 @@ final class DtacDatabase {
     }
 
     private final Map<String, Address> excel = new HashMap<>();
-    private final Map<String, Address> backup = new HashMap<>();
+    private final Map<String, Address> csv = new HashMap<>();
+    private final Map<String, String> namesByIp = new HashMap<>();
+    private final Map<String, Address> previousNames = new HashMap<>();
 
     static void ensureTemplate(Path file) throws IOException {
         if (Files.exists(file)) return;
@@ -65,12 +67,20 @@ final class DtacDatabase {
     }
 
     DtacDatabase(Sheet sheet, Path file) throws IOException {
-        int lastExcelRow = sheet.getLastRowNum() + 1;
+        readCsv(file, sheet.getLastRowNum() + 1);
         for (Row row : sheet) {
             if (row.getRowNum() == 0) continue;
             int number = row.getRowNum() + 1;
-            add(excel, device(value(row, 2)), value(row, 3), EXCEL, number, number);
+            String old = device(value(row, 2));
+            if (old.isEmpty()) continue;
+            String ip = value(row, 3);
+            String name = namesByIp.getOrDefault(ip, old);
+            add(excel, name, ip, EXCEL, number, number);
+            if (!name.equals(old)) add(previousNames, old, ip, EXCEL, number, number);
         }
+    }
+
+    private void readCsv(Path file, int lastExcelRow) throws IOException {
         ensureTemplate(file);
         try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             int row = 0;
@@ -84,9 +94,35 @@ final class DtacDatabase {
                 String raw = (pair.group(1) == null ? pair.group(2) : pair.group(1)).trim();
                 String ip = (pair.group(3) == null ? pair.group(4) : pair.group(3)).trim();
                 if (row == 1 && raw.equalsIgnoreCase("Device Name") && ip.equalsIgnoreCase("IP")) continue;
-                add(backup, device(raw), ip, FILE, row, lastExcelRow + row);
+                String name = device(raw);
+                add(csv, name, ip, FILE, row, lastExcelRow + row);
+                if (!name.isEmpty() && !ip.isEmpty()) {
+                    namesByIp.merge(ip, name, (a, b) -> a.equals(b) ? a : "");
+                }
             }
         }
+        // Only one-to-one pairs may rename an Excel target. Never change its IP.
+        namesByIp.entrySet().removeIf(e -> e.getValue().isEmpty() || !csv.get(e.getValue()).ip.equals(e.getKey()));
+    }
+
+    String seedName(Row row) {
+        String name = device(value(row, 2));
+        if (name.isEmpty()) return "";
+        String ip = value(row, 3);
+        return ip.isEmpty() ? peerName(name) : namesByIp.getOrDefault(ip, name);
+    }
+
+    // LLDP may still advertise the old spelling. A current name at another IP
+    // must remain a separate peer, even if it used to label this Excel row.
+    String peerName(String name) {
+        Address previous = previousNames.get(name);
+        if (previous == null || excel.containsKey(name) || csv.containsKey(name)) return name;
+        return namesByIp.getOrDefault(previous.ip, name);
+    }
+
+    String logDeviceName(String name, String ip) {
+        Address previous = previousNames.get(name);
+        return previous != null && previous.ip.equals(ip) ? namesByIp.getOrDefault(ip, name) : name;
     }
 
     private static void add(Map<String, Address> map, String name, String ip, String source, int row, int logNumber) {
@@ -99,7 +135,8 @@ final class DtacDatabase {
 
     Address lookup(String name) {
         Address address = excel.get(name);
-        if (address == null) address = backup.get(name);
+        if (address == null) address = csv.get(name);
+        if (address == null) address = previousNames.get(name);
         return address == null ? new Address("", "", 0, 0, "NO_IP") : address;
     }
 
