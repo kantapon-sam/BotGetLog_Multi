@@ -475,7 +475,9 @@ public final class AutoUpdateManager {
         if (safe.isEmpty()) {
             return new String[]{"0"};
         }
-        safe = safe.replaceFirst("^[vV]", "");
+        // Compare the numeric release only. Digits in a hotfix or build label
+        // must never turn a patch like 51-zte1 into 511.
+        safe = safe.replaceFirst("^[vV]", "").split("[-+]", 2)[0];
         return safe.split("\\.");
     }
 
