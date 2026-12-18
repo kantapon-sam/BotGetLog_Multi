@@ -21,27 +21,38 @@ primary login at `NODE#` proceeds directly to paging. SSH login and reconnect
 responses replace any older prompt state, so a previous privileged session cannot
 hide a new user-mode session.
 
-### Explicit Enable for a specific primary login
+### Primary login at a hash prompt
 
-Some ZTE nodes return `#` before granting access to the collection commands.
-For TRUE `ZTE-LLDP-Link_OPTIC`, put the exact management IPv4 address and workbook
-hostname on one line in `launcher-data/zte-explicit-enable.tsv`, separated by one
-tab. Use one pair per line, with no header or passwords. Keep this local file
-beside the Enable settings and out of Git. An example using a documentation IP
-is shown below.
+The standard TRUE `ZTE-LLDP-Link_OPTIC` collector checks the current login
+and full workbook hostname at `#`, then runs the ordinary command list. It
+ignores the former `launcher-data/zte-explicit-enable.tsv` list. Leave that
+file in place for rollback to older builds. A login test confirms authentication
+only. Check a completed collection to verify command access.
 
-```text
-192.0.2.1	CPE-EXAMPLE
-```
+[ZteShowRecovery](../../src/com/java/botgetlog/truecorp/ZteShowRecovery.java)
+observes replies from the current session. Two outcomes permit one Enable
+recovery with the existing saved settings.
 
-The primary login must return the same full hostname at `#` in the current
-session. The collector then sends `enable` before paging, using its normal
-prompt checks and saved Enable settings. A reconnect repeats the check.
-A changed prompt, failed negotiation or missing required password stops the
-collection. No extra node connection or daily admission is needed for Enable.
-Removing the line restores the usual behavior on the next login. Login-only
-tests, other command sets and unlisted pairs retain their existing behavior.
-If the file cannot be read the collector uses its usual prompt checks.
+- `DENIED` means a show command returned a standalone permission rejection.
+- `INVALID_SET` means the first three shows (`show processor`,
+  `show lldp neighbor brief` and `show version`) all returned invalid input.
+  This is a recovery heuristic for the known command set. It cannot establish
+  why the device rejected the commands.
+
+The collector uses the existing session and daily admission. It archives
+the rejected capture in `Deleted_Log` with `before_zte_enable` in its name,
+requires the same operational hostname at `#` after Enable, then restarts
+at `terminal length 0`. Only the new transcript can pass final validation.
+A repeated rejection, identity change, archive failure or failed Enable
+stops the collection. The collector does not trigger this recovery on a
+paging error, a single invalid command, a timeout, an interrupted session
+or a custom command list. It does not send extra probes to healthy nodes.
+
+The [offline privilege regression](../../test/com/java/botgetlog/truecorp/ZtePrivilegeRegression.java)
+replays SSH and Telnet, including legacy list entries and clean collection
+after recovery. Keep the existing login rules below for other prompt modes.
+
+### User mode and backup accounts
 
 When a TRUE Link Optical login ends in `>` and the hostname differs from the
 workbook, the collector checks the fresh authenticated banner. The loopback

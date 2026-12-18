@@ -37,6 +37,15 @@ public final class ZtePartialLog {
 
     private ZtePartialLog() { }
 
+    /** Collector arrays reserve index zero for the command set name. */
+    public static boolean isStandardCollection(String[] commands) {
+        if (commands == null || commands.length != COMMANDS.size() + 1) return false;
+        for (int i = 0; i < COMMANDS.size(); i++) {
+            if (!COMMANDS.get(i).equalsIgnoreCase(commands[i + 1])) return false;
+        }
+        return true;
+    }
+
     public static Result inspect(File file) {
         if (file == null || !file.isFile() || !NAME.matcher(file.getName()).matches()) return NONE;
         try {

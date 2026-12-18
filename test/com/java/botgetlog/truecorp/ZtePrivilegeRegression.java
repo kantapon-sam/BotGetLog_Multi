@@ -16,8 +16,25 @@ public final class ZtePrivilegeRegression {
     private static final String CMD = "ZTE-LLDP-Link_OPTIC";
     private static final class Quiet extends Telnet_Multi {
         private Quiet() { super("", "", "", "", "", "", "", "", 0, "", ""); }
+        Deque<String> replies;
+        @Override public void write(String value) {
+            super.write(value);
+            if (replies != null) {
+                String reply = replies.remove();
+                try {
+                    set(this, "in", new ByteArrayInputStream(reply.getBytes(StandardCharsets.UTF_8)) {
+                        @Override public synchronized int read(byte[] data, int start, int length) {
+                            return super.read(data, start, value.equals("enable") ? Math.min(1, length) : length);
+                        }
+                    });
+                } catch (Exception e) { throw new AssertionError(e); }
+            }
+        }
         @Override public void logwork(String ignored) { }
-        @Override public void Connection_failed(int row, String ip, String node, String set, String reason) { }
+        String failure;
+        @Override public void Connection_failed(int row, String ip, String node, String set, String reason) {
+            failure = reason;
+        }
         @Override public void disconnect() { }
     }
     public static void main(String[] args) throws Exception {
@@ -32,7 +49,7 @@ public final class ZtePrivilegeRegression {
             loginThenEnable(true, ">", "Password:\r\nQA-NODE#", true, "enable\nsynthetic-enable\n");
             loginThenEnable(true, "#", "Password:\r\nQA-NODE#", true, "enable\nsynthetic-enable\n");
             loginThenEnable(false, "#", "", true, "");
-            testExplicitPrimary(root);
+            testPrimaryHash(root);
             loginThenEnable(true, "#", "QA-NODE#", true, "enable\n");
             loginThenEnable(true, "#", "OTHER-NODE#", false, "enable\n");
             loginThenEnable(true, "#", "%Error: Invalid command\r\nQA-NODE#", false, "enable\n");
@@ -110,48 +127,152 @@ public final class ZtePrivilegeRegression {
         check(sent.equals(writes(fixture)),"only expected enable/password writes");
         check(!get(collector,"LOG").toString().contains("synthetic-enable"),"enable secret excluded from transcript");
     }
-    private static void testExplicitPrimary(Path root) throws Exception {
+    private static void testPrimaryHash(Path root) throws Exception {
         Path file = root.resolve("zte-explicit-enable.tsv");
-        Files.write(file, Arrays.asList("192.0.2.1\tQA-NODE", "192.0.2.2\tQA-OTHER",
-                "192.0.2.1\t*", "192.0.2.1\tQA-BAD\textra"), StandardCharsets.UTF_8);
+        Files.write(file, Collections.singletonList("192.0.2.1\tQA-NODE"), StandardCharsets.UTF_8);
         try {
-            loginThenEnable(false, "#", "Password:\r\nQA-NODE#", true, "enable\nsynthetic-enable\n");
-            loginThenEnable(false, "#", "QA-NODE#", true, "enable\n");
-            loginThenEnable(false, "#", "OTHER-QA-NODE#", false, "enable\n");
-            loginThenEnable(false, "#", "%Error: Invalid command\r\nQA-NODE#", false, "enable\n");
-            loginThenEnable(false, "#", "Password:\r\nIncorrect password\r\nQA-NODE#", false,
-                    "enable\nsynthetic-enable\n");
+            loginThenEnable(false, "#", "", true, "");
             loginThenEnable(false, ">", "QA-NODE#", true, "enable\n");
             loginThenEnable(true, "#", "QA-NODE#", true, "enable\n");
-            for (String other : Arrays.asList("QA-OTHER", "QA-BAD", "QA-NODE2", "OTHER-QA-NODE")) {
-                loginThenEnable(false, other, "#", "", true, "");
-            }
-            for (String[] other : new String[][]{{CMD, "192.0.2.10"}, {"ZTE-ARP", "192.0.2.1"}}) {
-                Object[] f = fixture("");
-                set(f[0], "s", "QA-NODE#");
-                check(Boolean.TRUE.equals(invoke(f[0], "ensureZtePrivilegedMode",
-                        new Class[]{String.class,String.class,String.class,int.class,String.class},
-                        other[0], other[1], "QA-NODE", 1, "QA-NODE#")) && writes(f).isEmpty(),
-                        "other IP or command set unchanged");
-            }
             for (String login : Arrays.asList("", "OTHER-QA-NODE#", "Access denied\r\nQA-NODE#")) {
                 Object[] f = fixture("");
                 set(f[0], "s", "QA-NODE#");
                 check(!enable(f[0], "QA-NODE", login) && writes(f).isEmpty(), "reject stale or failed login");
             }
-            Object[] reconnect = fixture("QA-NODE#\r\nQA-NODE#");
+            Object[] reconnect = fixture("");
             set(reconnect[0], "s", "QA-NODE#");
             check(enable(reconnect[0], "QA-NODE", "QA-NODE#")
                     && enable(reconnect[0], "QA-NODE", "QA-NODE#")
-                    && writes(reconnect).equals("enable\nenable\n"), "explicit Enable on each fresh session");
-            checkPaging("QA-NODE", "Password:\r\nQA-NODE#\r\nQA-NODE#", true,
-                    "enable\nsynthetic-enable\nterminal length 0\n");
-            checkPaging("QA-NODE", "Password:\r\nWrong password\r\nQA-NODE#", false,
-                    "enable\nsynthetic-enable\n");
+                    && writes(reconnect).isEmpty(), "fresh hash login never forces Enable from the legacy list");
+            checkPaging("QA-NODE", "QA-NODE#", true, "terminal length 0\n");
             checkPaging("QA-OTHER", "QA-OTHER#", true, "terminal length 0\n");
+            checkPaging("QA-NODE", "OTHER-NODE#", false, "terminal length 0\n");
+            testShowRecovery(root);
         } finally {
             Files.delete(file);
         }
+    }
+
+    private static final String[] SHOWS = {CMD, "terminal length 0", "show processor", "show lldp neighbor brief",
+        "show version", "show opt brief", "show interface", "show lacp internal", "quit"};
+    private static final String INVALID = "      ^\r\n%Error 140303: Invalid input detected at '^' marker.";
+    private static String reply(int i, String body) {
+        return (i == 1 ? "QA-NODE#" : "") + SHOWS[i] + "\r\n" + body + "\r\nQA-NODE#";
+    }
+
+    private static void testShowRecovery(Path root) throws Exception {
+        check(com.java.shared.ZtePartialLog.isStandardCollection(SHOWS), "standard workbook sequence");
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook book = new org.apache.poi.xssf.usermodel.XSSFWorkbook()) {
+            org.apache.poi.ss.usermodel.Sheet sheet = book.createSheet("cmdSet");
+            for (int i = 0; i < SHOWS.length; i++)
+                sheet.createRow(i).createCell(0).setCellValue(SHOWS[i] + (i == 6 ? " " : ""));
+            Method rebuild = BotGetLog_TrueCorp.class.getDeclaredMethod("rebuildExcelCache",
+                    org.apache.poi.ss.usermodel.Workbook.class);
+            rebuild.setAccessible(true);
+            rebuild.invoke(null, book);
+            String[] cached = new String[SHOWS.length];
+            check(BotGetLog_TrueCorp.copyCachedCommands(CMD, cached) == SHOWS.length
+                    && com.java.shared.ZtePartialLog.isStandardCollection(cached), "trim workbook cell padding");
+        }
+        String[] changed = SHOWS.clone();
+        changed[6] = "custom command";
+        check(!com.java.shared.ZtePartialLog.isStandardCollection(changed), "never replay custom commands");
+
+        ZteShowRecovery policy = new ZteShowRecovery("QA-NODE");
+        for (int i = 1; i <= 4; i++) {
+            String body = i == 3 ? "Total neighbors: 0" : INVALID;
+            check(policy.observe(i, SHOWS[i], reply(i, body)) == ZteShowRecovery.Decision.CONTINUE,
+                    "paging and non-consecutive invalid replies do not count");
+        }
+        for (String body : Arrays.asList("Description: Permission denied", "ordinary output\nPermission denied",
+                "%Error 141365: The current operation timeout.", "show version unsupported", "Invalid input here")) {
+            check(policy.observe(5, SHOWS[5], reply(5, body)) == ZteShowRecovery.Decision.CONTINUE,
+                    "no false positive for " + body);
+        }
+        check(policy.observe(5, SHOWS[5], "value\r\n  QA-NODE# ") == ZteShowRecovery.Decision.CONTINUE,
+                "consistent with whitespace accepted by the prompt reader");
+        for (String end : Arrays.asList("OTHER-QA-NODE#", "QA-NODE(config)#", "QA-NODE>", "Password:", "")) {
+            check(policy.observe(2, SHOWS[2], "Permission denied\r\n" + end) == ZteShowRecovery.Decision.PROMPT_CHANGED,
+                    "reject foreign, absent or unsafe prompt");
+        }
+        // Replay actual stream reads, node ownership, archive and final transcript checks.
+        replay(root, "normal", 0, "", true);
+        replay(root, "ssh-normal", 0, "", true);
+        replay(root, "ssh-three-invalid", 3, "QA-NODE#", true);
+        replay(root, "three-invalid", 3, "Password:\r\nQA-NODE#", true);
+        replay(root, "denial", 1, "QA-NODE#", true);
+        replay(root, "foreign", 1, "OTHER-QA-NODE#", false);
+        replay(root, "bad-enable", 1, "%Error: Invalid command\r\nQA-NODE#", false);
+        replay(root, "repeat", 1, "QA-NODE#", false);
+    }
+
+    private static void replay(Path root, String label, int rejects, String enableReply, boolean success) throws Exception {
+        Path output = Files.createDirectories(root.resolve(label).resolve("Total_Log"));
+        Object[] f = fixture("");
+        Quiet collector = (Quiet) f[0];
+        boolean ssh = label.startsWith("ssh-");
+        if (ssh) {
+            // Select the buffered SSH reader without opening any network connection.
+            com.jcraft.jsch.Session session = new com.jcraft.jsch.JSch().getSession("fixture", "192.0.2.1");
+            Field connected = session.getClass().getDeclaredField("isConnected");
+            connected.setAccessible(true);
+            connected.setBoolean(session, true);
+            set(collector, "sshSession", session);
+            set(collector, "gatewayEndpoint", invoke(null, "parseGatewayEndpoint",
+                    new Class[]{String.class}, "ssh://192.0.2.1"));
+        }
+        Field field = Unsafe.class.getDeclaredField("theUnsafe"); field.setAccessible(true);
+        PathFile paths = (PathFile)((Unsafe)field.get(null)).allocateInstance(PathFile.class);
+        Field dir = PathFile.class.getDeclaredField("Log"); dir.setAccessible(true); dir.set(paths, output.toString());
+        set(collector, "FileInput", paths);
+        set(collector, "runtimeDeviceName", "");
+        set(collector, "expectedCollectionCommands", SHOWS);
+        set(collector, "s", "QA-NODE#");
+        check(enable(collector, "QA-NODE", "QA-NODE#") && writes(f).isEmpty(), label + " authenticated");
+        collector.replies = new ArrayDeque<>();
+        if (rejects > 0) {
+            collector.replies.add(reply(1, ""));
+            for (int i = 2; i < rejects + 2; i++)
+                collector.replies.add(reply(i, rejects == 1 ? "% Permission denied" : INVALID));
+            collector.replies.add(enableReply);
+        }
+        if (label.equals("repeat")) {
+            collector.replies.add(reply(1, ""));
+            collector.replies.add(reply(2, "Permission denied"));
+        }
+        if (success) {
+            for (int i = 1; i <= 7; i++) collector.replies.add(reply(i, i == 1 ? "" : "output " + i));
+            collector.replies.add("quit\r\nEnter IP address [press q/Q to quit]:");
+        }
+        if (ssh) {
+            Deque<String> noEcho = new ArrayDeque<>();
+            for (String response : collector.replies)
+                noEcho.add(response.replaceFirst("^(?:QA-NODE#)?(?:terminal length 0|show [^\\r\\n]*|quit)\\r\\n", ""));
+            collector.replies = noEcho;
+        }
+        boolean ok = (Boolean) invoke(collector, "collectZteShows",
+                new Class[]{String.class, String.class, String.class, int.class}, "192.0.2.1", "QA-NODE", CMD, 1);
+        check(ok == success && collector.replies.isEmpty(), label + " completion");
+        String expectedFailure = success ? null : label.equals("repeat")
+                ? "_[ZTE show rejected after Enable]" : "_[ZTE enable failed]";
+        check(Objects.equals(expectedFailure, collector.failure), label + " distinguishes show and enable errors");
+        check(Collections.frequency(Arrays.asList(f[1].toString().split("[\\r\\n]+")), "enable") == (rejects == 0 ? 0 : 1),
+                label + " bounded enable");
+        if (rejects > 0) {
+            try (java.util.stream.Stream<Path> archived = Files.list(output.getParent().resolve("Deleted_Log"))) {
+                Path rejected = archived.findFirst().get();
+                String text = new String(Files.readAllBytes(rejected), StandardCharsets.UTF_8);
+                check(text.contains(rejects == 1 ? "Permission denied" : "140303"), label + " preserved rejection");
+            }
+        }
+        if (success) {
+            Path log = Paths.get((String)get(collector, "activeLogSessionPath"));
+            String text = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);
+            check(!text.contains("140303") && !text.contains("denied") && !text.contains("synthetic-enable")
+                    && text.trim().startsWith("QA-NODE#terminal length 0") && text.contains("QA-NODE#quit"),
+                    label + " clean verified replay");
+        }
+        invoke(collector, "clearActiveLogSession", new Class[]{});
     }
 
     private static void checkPaging(String node, String reply, boolean ok, String sent) throws Exception {

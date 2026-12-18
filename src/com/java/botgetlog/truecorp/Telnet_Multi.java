@@ -390,6 +390,8 @@ public class Telnet_Multi {
     private String Loopback = "";
     private String runtimeDeviceName = "";
     private String confirmedZteName = "";
+    private boolean ztePrimaryHash;
+    private boolean freshZteTranscript;
     private String gatewayServerAddress = "";
     private String gatewayUsername = "";
     private String gatewayPassword = "";
@@ -3097,7 +3099,10 @@ public class Telnet_Multi {
                     return;
                 }
                 expectedCollectionCommands = Arrays.copyOf(command, r);
-                for (int i = 1; i < r; i++) {
+                if (ztePrimaryHash && "ZTE-LLDP-Link_OPTIC".equalsIgnoreCase(cmdSet)
+                        && com.java.shared.ZtePartialLog.isStandardCollection(expectedCollectionCommands)) {
+                    if (!collectZteShows(Loopback, Device, cmdSet, Num_row)) return;
+                } else for (int i = 1; i < r; i++) {
                     if (cmdSet.charAt(0) == 'N' && i > 1) {
                         sleepQuietly(randomDelayMs(
                                 NOKIA_BETWEEN_COMMAND_DELAY_BASE_MS,
@@ -3106,7 +3111,6 @@ public class Telnet_Multi {
 
                     System.out.println("[CMD]" + buildConsoleNodePrefix(Num_row, Loopback, Device)
                             + " " + summarizeCommandForConsole(command[i]));
-                    //   log 
                     if (!executeCommandWithReconnect(Loopback, Device, cmdSet, Num_row, command[i], i == r - 1)) {
                         return;
                     }
@@ -5740,11 +5744,17 @@ public class Telnet_Multi {
     }
 
     private boolean failZteEnable(String Loopback, String Device, String cmdSet, int Num_row, String reason) {
+        return failZteCollection(Loopback, Device, cmdSet, Num_row, "ZTE enable failed", reason);
+    }
+
+    private boolean failZteCollection(String Loopback, String Device, String cmdSet, int Num_row,
+            String detail, String reason) {
         String consolePrefix = buildConsoleNodePrefix(Num_row, Loopback, Device);
-        String message = "[ZTE-ENABLE-FAIL]" + consolePrefix + " " + reason;
+        String tag = "ZTE enable failed".equals(detail) ? "[ZTE-ENABLE-FAIL]" : "[ZTE-SHOW-FAIL]";
+        String message = tag + consolePrefix + " " + reason;
         System.out.println(message);
         logwork(message + "\n");
-        recordSessionFailureOnce(Num_row, Loopback, Device, cmdSet, "_[ZTE enable failed]");
+        recordSessionFailureOnce(Num_row, Loopback, Device, cmdSet, "_[" + detail + "]");
         failedAfterPassword = true;
         disconnect();
         return false;
@@ -5768,8 +5778,7 @@ public class Telnet_Multi {
     private boolean ensureZtePrivilegedMode(String cmdSet, String Loopback, String Device, int Num_row,
             String loginResponse) {
         try {
-            DeviceEnableSettings store = enableSettings();
-            final DeviceEnableSettings.Snapshot settings = store.loadZte();
+            ztePrimaryHash = false;
             String initial = currentPromptTokenFromState();
             String actual = extractNodeNameFromPromptToken(initial);
             String configured = resolveLogDeviceName(Device);
@@ -5780,55 +5789,27 @@ public class Telnet_Multi {
                     || !confirmsZteTarget(loginResponse, Loopback, actual))) {
                 return failZteEnable(Loopback, Device, cmdSet, Num_row, "Unverified ZTE login name mismatch");
             }
-            boolean explicitPrimary = false;
             if (!nodeUsesBackupCredentials && "ZTE-LLDP-Link_OPTIC".equalsIgnoreCase(cmdSet)
-                    && initial.endsWith("#")) {
-                try {
-                    explicitPrimary = store.requiresExplicitZteEnable(Loopback, Device);
-                } catch (IOException unreadable) {
-                    logwork("[ZTE-ENABLE-WARN] Cannot read explicit Enable targets. Using normal prompt checks.\n");
-                }
-            }
-            if (explicitPrimary) {
+                    && initial.endsWith("#") && (Device + "#").equalsIgnoreCase(initial)) {
                 String fresh = cleanPromptToken(extractPromptToken(stripTerminalControlSequences(loginResponse)));
-                if (!(Device + "#").equalsIgnoreCase(initial) || !initial.equalsIgnoreCase(fresh)
-                        || !verifiedFallbackNodePrompt(loginResponse, Device, cmdSet)) {
-                    return failZteEnable(Loopback, Device, cmdSet, Num_row, "Unverified explicit Enable target");
+                if (!initial.equalsIgnoreCase(fresh) || !verifiedFallbackNodePrompt(loginResponse, Device, cmdSet)
+                        || zteEnableState(initial, Device) != ZteEnableFlow.State.PRIVILEGED
+                        || (!safeTrim(confirmedZteName).isEmpty() && !confirmedZteName.equalsIgnoreCase(Device))) {
+                    return failZteEnable(Loopback, Device, cmdSet, Num_row, "Unverified ZTE primary prompt");
                 }
-                String line = "[ZTE-ENABLE]" + buildConsoleNodePrefix(Num_row, Loopback, Device)
-                        + " Explicit Enable for configured primary target";
-                System.out.println(line);
-                logwork(line + "\n");
+                // The list of forced primary targets is obsolete. Verify access
+                // from this session's real show responses before sending Enable.
+                confirmedZteName = Device;
+                ztePrimaryHash = true;
+                return true;
             }
-            final String pinned = renamed || explicitPrimary
-                    ? initial.substring(0, initial.length() - 1) : safeTrim(confirmedZteName);
+            final String pinned = renamed ? initial.substring(0, initial.length() - 1) : safeTrim(confirmedZteName);
             final String expectedNode = renamed ? actual : configured;
             if (!pinned.isEmpty() && !(pinned + ">").equalsIgnoreCase(initial)
                     && !(pinned + "#").equalsIgnoreCase(initial)) {
                 return failZteEnable(Loopback, Device, cmdSet, Num_row, "ZTE node changed on reconnect");
             }
-            boolean success = ZteEnableFlow.enter(new ZteEnableFlow.Session() {
-                public ZteEnableFlow.State current() { return zteEnableState(currentPromptTokenFromState(), expectedNode); }
-                public void command(String value) { write(value); }
-                public void password(String value) { write_NoShow(value); }
-                public ZteEnableFlow.State read() {
-                    String response = readUntilAny("ssword:", "#", ">");
-                    LOG.append(settings.redact(response));
-                    rememberPromptTokenFromResponse(response);
-                    ZteEnableFlow.State state = zteEnableState(response, expectedNode, settings);
-                    if (!pinned.isEmpty() && (state == ZteEnableFlow.State.USER
-                            || state == ZteEnableFlow.State.PRIVILEGED)
-                            && !(pinned + (state == ZteEnableFlow.State.USER ? ">" : "#"))
-                                    .equalsIgnoreCase(currentPromptTokenFromState())) return ZteEnableFlow.State.FAILED;
-                    return state;
-                }
-                public void attempt(int number, boolean accepted) {
-                    String line = "[ZTE-ENABLE]" + buildConsoleNodePrefix(Num_row, Loopback, Device)
-                            + " credential slot " + number + (accepted ? " accepted" : " not accepted");
-                    System.out.println(line); logwork(line + "\n");
-                }
-            }, settings.candidates(), nodeUsesBackupCredentials || explicitPrimary);
-            if (success && explicitPrimary) confirmedZteName = pinned;
+            boolean success = enterZteEnable(Loopback, Device, Num_row, expectedNode, pinned, nodeUsesBackupCredentials);
             if (success && renamed) {
                 confirmedZteName = pinned;
                 updateRuntimeDeviceNameFromPromptToken(currentPromptTokenFromState(), Device);
@@ -5837,6 +5818,98 @@ public class Telnet_Multi {
             return success || failZteEnable(Loopback, Device, cmdSet, Num_row, "Configured attempts did not reach privileged mode");
         } catch (IOException ex) {
             return failZteEnable(Loopback, Device, cmdSet, Num_row, "Enable settings unavailable or empty. Save ZTE Enable passwords in Bot Settings before collecting logs.");
+        }
+    }
+
+    private boolean enterZteEnable(String Loopback, String Device, int Num_row, String expectedNode,
+            String pinned, boolean explicit) throws IOException {
+        final DeviceEnableSettings.Snapshot settings = enableSettings().loadZte();
+        return ZteEnableFlow.enter(new ZteEnableFlow.Session() {
+            public ZteEnableFlow.State current() { return zteEnableState(currentPromptTokenFromState(), expectedNode); }
+            public void command(String value) { write(value); }
+            public void password(String value) { write_NoShow(value); }
+            public ZteEnableFlow.State read() {
+                String response = readUntilAny("ssword:", "#", ">");
+                LOG.append(settings.redact(response));
+                rememberPromptTokenFromResponse(response);
+                ZteEnableFlow.State state = zteEnableState(response, expectedNode, settings);
+                // The primary show recovery may issue Enable only once. A
+                // return to user mode must not start a second transition.
+                if (explicit && !nodeUsesBackupCredentials && state == ZteEnableFlow.State.USER)
+                    return ZteEnableFlow.State.FAILED;
+                if (!pinned.isEmpty() && (state == ZteEnableFlow.State.USER
+                        || state == ZteEnableFlow.State.PRIVILEGED)
+                        && !(pinned + (state == ZteEnableFlow.State.USER ? ">" : "#"))
+                                .equalsIgnoreCase(currentPromptTokenFromState())) return ZteEnableFlow.State.FAILED;
+                return state;
+            }
+            public void attempt(int number, boolean accepted) {
+                String line = "[ZTE-ENABLE]" + buildConsoleNodePrefix(Num_row, Loopback, Device)
+                        + " credential slot " + number + (accepted ? " accepted" : " not accepted");
+                System.out.println(line); logwork(line + "\n");
+            }
+        }, settings.candidates(), explicit);
+    }
+
+    private boolean collectZteShows(String ip, String node, String cmdSet, int row) {
+        ZteShowRecovery recovery = new ZteShowRecovery(confirmedZteName);
+        for (int index = 1; index < expectedCollectionCommands.length; index++) {
+            String command = expectedCollectionCommands[index];
+            System.out.println("[CMD]" + buildConsoleNodePrefix(row, ip, node) + " " + command);
+            CommandReadResult reply = readStreamToFile(ip, node, cmdSet, row, command,
+                    index == expectedCollectionCommands.length - 1);
+            if (!acceptCommandResult(ip, node, cmdSet, row, command, reply)) return false;
+            if (unverifiedCollectionResponse || !reply.promptDetected) continue;
+            ZteShowRecovery.Decision next = recovery.observe(index, command,
+                    stripTerminalControlSequences(reply.responseTail));
+            if (next == ZteShowRecovery.Decision.PROMPT_CHANGED) {
+                return failZteCollection(ip, node, cmdSet, row, "ZTE prompt changed",
+                        "Unexpected prompt after " + command);
+            }
+            if (next == ZteShowRecovery.Decision.REJECTED_AGAIN) {
+                return failZteCollection(ip, node, cmdSet, row, "ZTE show rejected after Enable",
+                        "Show rejected again after verified Enable: " + command);
+            }
+            if (next != ZteShowRecovery.Decision.CONTINUE) {
+                if (!retryZteShows(ip, node, cmdSet, row, next)) return false;
+                index = 0; // Replay from paging setup in the same session and budget admission.
+            }
+        }
+        return true;
+    }
+
+    private boolean retryZteShows(String ip, String node, String cmdSet, int row, ZteShowRecovery.Decision reason) {
+        if (!ztePrimaryHash || nodeUsesBackupCredentials || unverifiedCollectionResponse
+                || !freshZteTranscript || activeLogSessionPath == null
+                || !activeLogSessionPath.equals(preparedLogSessionKey)
+                || !node.equalsIgnoreCase(confirmedZteName)
+                || !(node + "#").equalsIgnoreCase(currentPromptTokenFromState())) {
+            return failZteCollection(ip, node, cmdSet, row, "ZTE show retry blocked",
+                    "Cannot verify original ZTE session for show retry");
+        }
+        ztePrimaryHash = false;
+        File transcript = new File(activeLogSessionPath);
+        try {
+            // The writer is closed and the node lease stays held. Preserve the
+            // rejected output separately, even under the incomplete-log policy.
+            if (!Files.isRegularFile(transcript.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Missing transcript");
+            }
+            ExistingLogPreservation.archive(transcript.toPath(), resolveDeletedLogDir(transcript).toPath(),
+                    buildArchivedLogName(transcript.getName(), "before_zte_enable"));
+        } catch (IOException ex) {
+            return failZteCollection(ip, node, cmdSet, row, "ZTE log archive failed",
+                    "Could not isolate rejected ZTE command log");
+        }
+        String event = "[ZTE-ENABLE]" + buildConsoleNodePrefix(row, ip, node)
+                + " Primary show retry reason=" + reason;
+        System.out.println(event);
+        logwork(event + "\n");
+        try {
+            return enterZteEnable(ip, node, row, node, confirmedZteName, true)
+                    || failZteEnable(ip, node, cmdSet, row, "Enable rejected after show denial");
+        } catch (IOException ex) {
+            return failZteEnable(ip, node, cmdSet, row, "Enable settings unavailable during show retry");
         }
     }
 
@@ -6844,6 +6917,7 @@ public class Telnet_Multi {
             }
 
             }
+            freshZteTranscript = ztePrimaryHash && !logFile.exists();
             preparedLogSessionKey = sessionKey;
         }
 
@@ -7133,6 +7207,11 @@ public class Telnet_Multi {
     private boolean executeCommandWithReconnect(String Loopback, String Device, String cmdSet,
             int Num_row, String command, boolean finalCollectionCommand) {
         CommandReadResult result = readStreamToFile(Loopback, Device, cmdSet, Num_row, command, finalCollectionCommand);
+        return acceptCommandResult(Loopback, Device, cmdSet, Num_row, command, result);
+    }
+
+    private boolean acceptCommandResult(String Loopback, String Device, String cmdSet, int Num_row,
+            String command, CommandReadResult result) {
         if (result == null) {
             return true;
         }
