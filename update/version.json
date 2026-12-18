@@ -1,6 +1,6 @@
 {
-  "version": "1.2.51",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.51/BotGetLog_Multi-dist-1.2.51.zip",
-  "sha256": "ccc4dd3471c565f5c6aac93d6aff05ae8baae46115fc971ef6720f568ddaa158",
-  "notes": "Released 1.2.51: DTAC LLDP Auto reuses the newest complete log for each device across days, including neighbors. It collects only when no matching log passes validation."
+  "version": "1.2.52",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.52/BotGetLog_Multi-dist-1.2.52.zip",
+  "sha256": "7b0686fc1bf5740ff7b76c196ca243876005291a3cc20151f3b750b3c81d0706",
+  "notes": "Released 1.2.52: TRUE Link Optical verifies ZTE show access and makes one Enable recovery when required. Auto Update compares release numbers without hotfix digits. DTAC LLDP log reuse is retained."
 }
