@@ -1,6 +1,6 @@
 {
-  "version": "1.2.52",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.52/BotGetLog_Multi-dist-1.2.52.zip",
-  "sha256": "7b0686fc1bf5740ff7b76c196ca243876005291a3cc20151f3b750b3c81d0706",
-  "notes": "Released 1.2.52: TRUE Link Optical verifies ZTE show access and makes one Enable recovery when required. Auto Update compares release numbers without hotfix digits. DTAC LLDP log reuse is retained."
+  "version": "1.2.53",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.53/BotGetLog_Multi-dist-1.2.53.zip",
+  "sha256": "3fd6f3a0eb8f854edade7c5b24c0ed3acac072351e9aa3d803933878489ab9b8",
+  "notes": "Released 1.2.53: TRUE Link Optical now selects a unique two-way Huawei LLDP port match when multiple neighbors are present. Single-neighbor ports, ambiguous results and DTAC Ring exports keep their previous behavior."
 }
