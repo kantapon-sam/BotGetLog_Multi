@@ -7,6 +7,7 @@
 
 ## รุ่นปัจจุบัน
 
+- [1.2.53](release-1.2.53.md) — TRUE Link Optical ตรวจสอบคู่พอร์ต Huawei ที่พบ LLDP Neighbor หลายตัว
 - [1.2.52](release-1.2.52.md) — TRUE ZTE ตรวจสิทธิ์คำสั่งก่อนใช้ Enable และแก้การเทียบเลขรุ่น Auto Update
 - [1.2.51](release-1.2.51.md) — DTAC LLDP Auto ใช้ log ที่เก็บครบจากวันก่อนหน้าได้ทั้งโหนดเริ่มต้นและเพื่อนบ้าน
 - [1.2.50](release-1.2.50.md) — DTAC LLDP Auto ยืนยันชื่อจาก prompt และ Loopback IP แล้วแก้ชื่อในไฟล์ต้นทาง ชื่อ log และรายงาน

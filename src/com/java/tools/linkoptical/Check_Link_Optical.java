@@ -19,7 +19,7 @@ public class Check_Link_Optical {
             "^BW\\s+([0-9]+(?:\\.[0-9]+)?)\\s*([GMK]?)bit/s\\b", Pattern.CASE_INSENSITIVE);
 
     public static String Sub(BufferedReader br, String path) throws IOException {
-        return parse(br, path, null);
+        return parse(br, path, null, null);
     }
 
     /** Use the exporter's LLDP sections, before the optical port join can omit peers. */
@@ -28,11 +28,11 @@ public class Check_Link_Optical {
             throw new IOException("Unsupported DTAC LLDP log " + path);
         }
         Set<String> peers = new LinkedHashSet<>();
-        parse(br, path, peers);
+        parse(br, path, peers, null);
         return peers;
     }
 
-    private static String parse(BufferedReader br, String path, Set<String> peers) throws IOException {
+    static String parse(BufferedReader br, String path, Set<String> peers, HuaweiLldpPairs pairs) throws IOException {
         String line;
         String Str_LLDP_all = "";
         List<String> lines = new ArrayList<>();
@@ -101,6 +101,8 @@ public class Check_Link_Optical {
             String currentLocalPort = null;
             String neighborName = null;
             String neighborPort = null;
+            HuaweiLldpPairs.Block block = null;
+            if (pairs != null) pairs.beginDevice(siteCode, ipLoopback);
 
 Pattern pHasNeighbor = Pattern.compile(
     "^\\s*([^\\s]+)\\s+has\\s+(\\d+)\\s+neighbor(?:\\(s\\)|s)?\\s*:?\\s*$",
@@ -136,6 +138,7 @@ Pattern pHasNeighbor = Pattern.compile(
                     }
 
                     currentLocalPort = mHas.group(1).trim();
+                    if (pairs != null) block = pairs.beginPort(currentLocalPort, mHas.group(2));
                     neighborName = null;
                     neighborPort = null;
                     continue;
@@ -146,6 +149,7 @@ Pattern pHasNeighbor = Pattern.compile(
                 }
 
                 // neighbor = System name (cut after ':')
+                if (block != null) block.accept(t);
                 String tl = t.toLowerCase();
 
                 if (tl.startsWith("sysname:") || tl.startsWith("system name")) {

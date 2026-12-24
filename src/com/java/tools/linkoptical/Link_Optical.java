@@ -229,11 +229,17 @@ public class Link_Optical {
     }
 
     public static ProcessResult processFiles(File[] inputFiles, File outputDir, boolean showDialogs) throws Exception {
-        return processFiles(inputFiles, outputDir, showDialogs, java.util.Collections.emptyMap());
+        return export(inputFiles, outputDir, showDialogs, java.util.Collections.emptyMap(), new HuaweiLldpPairs());
     }
 
     public static ProcessResult processFiles(File[] inputFiles, File outputDir, boolean showDialogs,
                                              Map<String, String> deviceNames) throws Exception {
+        // DTAC Ring applies its own name mapping and neighbor policy.
+        return export(inputFiles, outputDir, showDialogs, deviceNames, null);
+    }
+
+    private static ProcessResult export(File[] inputFiles, File outputDir, boolean showDialogs,
+                                        Map<String, String> deviceNames, HuaweiLldpPairs pairs) throws Exception {
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss");
         String file_fail = "";
 
@@ -291,34 +297,38 @@ public class Link_Optical {
                 fullFile.getParentFile().mkdirs();
             }
 
-            FileWriter fwAll = new FileWriter(fullFile, false);
-            fwAll.write(header);
             java.util.Set<String> juniperNames = new java.util.HashSet<String>();
+            int rowNumber = 0;
+            try (FileWriter fwAll = new FileWriter(fullFile, false)) {
+                fwAll.write(header);
+                for (File lldpFile : lldpFiles) {
+                    if (TotalFile > 1) {
+                        file_fail = lldpFile.getName();
+                    }
+                    System.out.println("[PROCESS] Reading " + lldpFile.getName());
 
-            for (File lldpFile : lldpFiles) {
-                if (TotalFile > 1) {
-                    file_fail = lldpFile.getName();
-                }
-                System.out.println("[PROCESS] Reading " + lldpFile.getName());
-
-                String pathOutput = stripTxtExtension(lldpFile.getName());
-                AggregationMembership aggregation = new AggregationMembership(pathOutput);
-                try (BufferedReader br = aggregation.reader(new FileReader(lldpFile))) {
-                    String chunk = Check_Link_Optical.Sub(br, pathOutput);
-                    for (String legacyRow : chunk.split("\\r?\\n")) {
-                        if (legacyRow.trim().isEmpty()) continue;
-                        String[] values = splitCsvLineSimple(legacyRow);
-                        if (!deviceNames.isEmpty() && values.length > 5) {
-                            legacyRow = renamedDevices(legacyRow, values, deviceNames);
+                    String pathOutput = stripTxtExtension(lldpFile.getName());
+                    AggregationMembership aggregation = new AggregationMembership(pathOutput);
+                    try (BufferedReader br = aggregation.reader(new FileReader(lldpFile))) {
+                        boolean huawei = pathOutput.contains("_HW-LLDP-Link_OPTIC_");
+                        String chunk = Check_Link_Optical.parse(br, pathOutput, null, pairs);
+                        for (String legacyRow : chunk.split("\\r?\\n")) {
+                            if (legacyRow.trim().isEmpty()) continue;
+                            String[] values = splitCsvLineSimple(legacyRow);
+                            if (!deviceNames.isEmpty() && values.length > 5) {
+                                legacyRow = renamedDevices(legacyRow, values, deviceNames);
+                            }
+                            if (pathOutput.contains("_J-LLDP-Link_OPTIC_") && values.length > 0) {
+                                juniperNames.add(normalizeJuniperIdentity(values[0]));
+                            }
+                            rowNumber++;
+                            if (huawei && pairs != null) pairs.observe(values, rowNumber);
+                            fwAll.write(aggregation.append(legacyRow, values.length > 2 ? values[2] : "") + "\n");
                         }
-                        if (pathOutput.contains("_J-LLDP-Link_OPTIC_") && values.length > 0) {
-                            juniperNames.add(normalizeJuniperIdentity(values[0]));
-                        }
-                        fwAll.write(aggregation.append(legacyRow, values.length > 2 ? values[2] : "") + "\n");
                     }
                 }
             }
-            fwAll.close();
+            if (pairs != null) pairs.resolve(fullFile);
             System.out.println("[INFO] Generated " + output_LLDP);
 
             // =========================
@@ -616,6 +626,10 @@ public class Link_Optical {
             }
         }
         if (!changed) return line;
+        return csvRow(values);
+    }
+
+    static String csvRow(String[] values) {
         String[] escaped = values.clone();
         for (int i = 0; i < escaped.length; i++) {
             String value = escaped[i];
@@ -624,7 +638,7 @@ public class Link_Optical {
         return String.join(",", escaped);
     }
 
-    private static String[] splitCsvLineSimple(String line) {
+    static String[] splitCsvLineSimple(String line) {
         List<String> cols = new ArrayList<String>();
         StringBuilder sb = new StringBuilder();
         boolean inQuotes = false;
