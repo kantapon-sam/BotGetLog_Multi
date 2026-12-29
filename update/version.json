@@ -1,6 +1,6 @@
 {
-  "version": "1.2.55",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.55/BotGetLog_Multi-dist-1.2.55.zip",
-  "sha256": "455c5c924e92d4e04f99fa55d601b6008f1150f19898ddfcb5641e69dc439d7c",
-  "notes": "Released 1.2.55: TRUE and DTAC now check reciprocal Huawei LLDP neighbors. Multi-lane optical readings retain out-of-range values without summing dBm. Includes Huawei interface and empty description fixes, Nokia port IDs and ZTE decimal formatting."
+  "version": "1.2.57",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.57/BotGetLog_Multi-dist-1.2.57.zip",
+  "sha256": "567341c78c659592a29041c6de8dcabe4ce83355908956d14daca8f6e7710771",
+  "notes": "Released 1.2.57: Huawei 40GE, 50GE and 50|100GE ports with a positive Port BW below 100G count in the 10G Free Port group for TRUE and DTAC. 100G stays in 100G. Standard 1G ports and LLDP speeds remain unchanged."
 }
