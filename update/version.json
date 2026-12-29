@@ -1,6 +1,6 @@
 {
-  "version": "1.2.57",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.57/BotGetLog_Multi-dist-1.2.57.zip",
-  "sha256": "567341c78c659592a29041c6de8dcabe4ce83355908956d14daca8f6e7710771",
-  "notes": "Released 1.2.57: Huawei 40GE, 50GE and 50|100GE ports with a positive Port BW below 100G count in the 10G Free Port group for TRUE and DTAC. 100G stays in 100G. Standard 1G ports and LLDP speeds remain unchanged."
+  "version": "1.2.58",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.58/BotGetLog_Multi-dist-1.2.58.zip",
+  "sha256": "870a5c3ba1e49a2ab246a04316fc59a90f648455f9c3ed25bfc894ed1dad5365",
+  "notes": "Released 1.2.58: Windows Auto Update syncs defaults/NEW_Site.csv from a verified site reference at launch and checks the Input cmdSet. Local settings are kept. Back up NEW_Site.csv before upgrading from 1.1.29 or earlier."
 }
