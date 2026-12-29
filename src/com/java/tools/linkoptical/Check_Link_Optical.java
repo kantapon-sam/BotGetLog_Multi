@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -212,14 +213,10 @@ Pattern pHasNeighbor = Pattern.compile(
                         double outGb = safeParseToGbps(outRate);
                         if (isHuaweiPhysicalOpticalInterface(currentIntf)) {
 
-                            Str_LLDP_all += csvSafe(siteCode) + "," + csvSafe(ipLoopback) + "," + csvSafe(currentIntf) + ","
-                                    + csvSafe(currentState) + "," + csvSafe(desc) + "," + csvSafe(nName) + ","
-                                    + formatNeighborPort(nIf) + "," + bw + ","
-                                    + String.format("%.2f", inGb) + "," + inTime + ","
-                                    + String.format("%.2f", outGb) + "," + outTime + ","
-                                    + wavelength + "," + distance + ","
-                                    + String.format("%.2f", txSum) + "," + String.format("%.2f", rxSum) + ","
-                                    + rxWarn + "," + crc + "," + version + "," + equipment + "\n";
+                            Str_LLDP_all += huaweiCsvRow(siteCode, ipLoopback, currentIntf, currentState,
+                                    desc, nName, formatNeighborPort(nIf), bw, decimal(inGb), inTime,
+                                    decimal(outGb), outTime, wavelength, distance, decimal(txSum),
+                                    decimal(rxSum), rxWarn, crc, version, equipment);
 
                         }
 
@@ -372,14 +369,10 @@ Pattern pHasNeighbor = Pattern.compile(
 
                 if (isHuaweiPhysicalOpticalInterface(currentIntf)) {
 
-                    Str_LLDP_all += csvSafe(siteCode) + "," + csvSafe(ipLoopback) + "," + csvSafe(currentIntf) + ","
-                            + csvSafe(currentState) + "," + csvSafe(desc) + "," + csvSafe(nName) + ","
-                            + formatNeighborPort(nIf) + "," + bw + ","
-                            + String.format("%.2f", inGb) + "," + inTime + ","
-                            + String.format("%.2f", outGb) + "," + outTime + ","
-                            + wavelength + "," + distance + ","
-                            + String.format("%.2f", txSum) + "," + String.format("%.2f", rxSum) + ","
-                            + rxWarn + "," + crc + "," + version + "," + equipment + "\n";
+                    Str_LLDP_all += huaweiCsvRow(siteCode, ipLoopback, currentIntf, currentState,
+                            desc, nName, formatNeighborPort(nIf), bw, decimal(inGb), inTime,
+                            decimal(outGb), outTime, wavelength, distance, decimal(txSum),
+                            decimal(rxSum), rxWarn, crc, version, equipment);
 
                 }
             }
@@ -1499,6 +1492,17 @@ Pattern pHasNeighbor = Pattern.compile(
     }
 
     // ===== Utility Methods =====
+    // The peer Port ID may be free text such as "PCI-E Slot 1, Port 2".
+    // Escape the entire field set before any live or file consumer parses it.
+    private static String huaweiCsvRow(String... fields) {
+        for (int i = 0; i < fields.length; i++) fields[i] = csvSafe(fields[i]);
+        return String.join(",", fields) + "\n";
+    }
+
+    private static String decimal(double value) {
+        return String.format(Locale.ROOT, "%.2f", value);
+    }
+
     private static String getHuaweiInterfaceName(String line) {
         if (line == null) {
             return "";
