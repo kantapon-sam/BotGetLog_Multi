@@ -1,6 +1,6 @@
 {
-  "version": "1.2.54",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.54/BotGetLog_Multi-dist-1.2.54.zip",
-  "sha256": "066bec4de7a832eed9aef1b7e240a917a190d48ca28227efd9f0c3cdd53a0133",
-  "notes": "Released 1.2.54: Huawei LLDP port names containing commas or quotes now stay in one CSV field. Bandwidth, traffic, optical power, CRC and equipment values remain aligned in new exports."
+  "version": "1.2.55",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.55/BotGetLog_Multi-dist-1.2.55.zip",
+  "sha256": "455c5c924e92d4e04f99fa55d601b6008f1150f19898ddfcb5641e69dc439d7c",
+  "notes": "Released 1.2.55: TRUE and DTAC now check reciprocal Huawei LLDP neighbors. Multi-lane optical readings retain out-of-range values without summing dBm. Includes Huawei interface and empty description fixes, Nokia port IDs and ZTE decimal formatting."
 }
