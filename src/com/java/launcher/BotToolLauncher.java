@@ -68,10 +68,10 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.55: TRUE and DTAC now check reciprocal Huawei LLDP neighbors. Multi-lane optical
-    // readings retain out-of-range values without summing dBm. Includes Huawei interface and empty
-    // description fixes, Nokia port IDs and ZTE decimal formatting.
-    private static final String FALLBACK_VERSION = "1.2.55";
+    // Version 1.2.56: Huawei 50GE ports reporting 50G now count in the 10G Free Port group for TRUE
+    // and DTAC. Dual-rate ports still follow Port BW, with 100G counted as 100G. LLDP keeps the
+    // reported speed.
+    private static final String FALLBACK_VERSION = "1.2.56";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";

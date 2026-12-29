@@ -11,16 +11,29 @@ public final class LinkOpticalFreePortRegression {
         verifyNokiaConnectorUsage();
         verifyNokiaConnectorIsCountedOnce();
         assertEquals("1G", Link_Optical.normalizeBW("ge-0/0/0", "100Mbps"));
-        assertEquals("", Link_Optical.normalizeBW("50GE1/1/1", "50G"));
-        assertEquals("", Link_Optical.normalizeBW("40GE8/1/1", "40 Gbps"));
-        assertEquals("10G", Link_Optical.normalizeBW("50GE1/1/1", "10G"));
-        assertEquals("100G", Link_Optical.normalizeBW("50|100GE1/1/1", "100G"));
+        verifyHuaweiFreePortBandwidth();
         assertEquals("10G", Link_Optical.normalizeBW("xe-0/0/0", "1Gbps"));
         assertEquals("100G", Link_Optical.normalizeBW("et-0/0/0", "100Gbps"));
         assertEquals("", Link_Optical.normalizeBW("et-0/0/0", "40Gbps"));
         assertEquals("", Link_Optical.normalizeBW("et-0/0/0", "400Gbps"));
         assertEquals("", Link_Optical.normalizeBW("et-0/0/0", ""));
         System.out.println("PASS LinkOpticalFreePortRegression");
+    }
+
+    private static void verifyHuaweiFreePortBandwidth() {
+        for (String port : new String[]{"50GE1/1/1", "50|100GE1/1/0"}) {
+            assertEquals("10G", Link_Optical.normalizeBW(port, "50G"));
+            assertEquals("10G", Link_Optical.normalizeBW(port, "50.0 Gbps"));
+            assertEquals("100G", Link_Optical.normalizeBW(port, "100G"));
+            assertEquals("100G", Link_Optical.normalizeBW(port, "100 Gbps"));
+            assertEquals("10G", Link_Optical.normalizeBW(port, "10G"));
+            assertEquals("10G", Link_Optical.normalizeBW(port, "25G"));
+            assertEquals("1G", Link_Optical.normalizeBW(port, "1G"));
+            assertEquals("", Link_Optical.normalizeBW(port, ""));
+            assertEquals("", Link_Optical.normalizeBW(port, "unknown"));
+        }
+        assertEquals("", Link_Optical.normalizeBW("50GE0/2/0", "30G"));
+        assertEquals("", Link_Optical.normalizeBW("40GE8/1/1", "40 Gbps"));
     }
 
     private static void verifyNokiaConnectorNormalization() {

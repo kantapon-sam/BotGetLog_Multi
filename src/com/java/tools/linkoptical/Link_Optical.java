@@ -841,10 +841,11 @@ public class Link_Optical {
         }
 
         String ifx = iface == null ? "" : iface.trim().toLowerCase(java.util.Locale.ROOT);
-        // Newly supported Huawei 40GE/50GE interfaces stay visible in LLDP.
-        // They have no dedicated Free Port column. Do not inflate 10G capacity.
+        // Free Port groups Huawei 50G with 10G, just like dual-rate 50|100GE
+        // operating at 50G. Use Port BW and leave the LLDP measurement intact.
         if (ifx.startsWith("40ge") || ifx.startsWith("50ge")) {
             String speed = nz(bw).replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
+            if (ifx.startsWith("50ge") && speed.matches("50(?:\\.0+)?G(?:BPS)?")) return "10G";
             if (!speed.matches("(?:1|10|25|100)(?:\\.0+)?(?:G|GBPS)")) return "";
         }
         if (ifx.matches("(?:gei|xgei|xxvgei|cgei)-.*") && !nz(bw).trim().isEmpty()) {

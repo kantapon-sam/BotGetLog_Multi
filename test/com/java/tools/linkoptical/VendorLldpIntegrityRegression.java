@@ -132,6 +132,40 @@ public final class VendorLldpIntegrityRegression {
         for (String t : types) eq("Physical", rows.get(t + "1/1/1")[4]);
     }
 
+    private static void huaweiFreePorts() throws Exception {
+        String[] ports = {"50GE1/1/1", "50GE8/1/1", "50|100GE1/1/0", "50|100GE8/1/0",
+                "50|100GE1/1/2", "50|100GE3/1/6", "50GE0/2/0", "40GE0/3/0"};
+        String[] speeds = {"50G", "50G", "50G", "50G", "100G", "100G", "30G", "40G"};
+        StringBuilder log = new StringBuilder(BASE + INTERFACES);
+        for (int i = 0; i < ports.length; i++) {
+            log.append(ports[i]).append(" current state : DOWN (ifindex: ").append(i + 1)
+                    .append(")\nDescription:").append(i == 1 ? " Reserved" : "")
+                    .append("\nPort BW: ").append(speeds[i]);
+            if (ports[i].contains("|")) log.append(", Transceiver max BW: 100G");
+            log.append("\nCRC: 0 packets\n");
+        }
+        for (boolean dtac : new boolean[]{false, true}) {
+            Map<String,String> names = new LinkedHashMap<>();
+            if (dtac) names.put("CPE-TEST1", "DTAC-TEST1");
+            Link_Optical.ProcessResult result = Link_Optical.processFiles(new File[]{input(HW, log.toString())},
+                    Files.createTempDirectory(root, "ports").toFile(), false, names);
+            List<String> lldp = Files.readAllLines(result.getFullLldpFile().toPath());
+            eq(ports.length + 1, lldp.size());
+            for (int i = 0; i < ports.length; i++) {
+                String[] row = Link_Optical.splitCsvLineSimple(lldp.get(i + 1));
+                eq(ports[i], row[2]);
+                eq(speeds[i], row[7]);
+            }
+            List<String> counts = Files.readAllLines(result.getPortFile().toPath());
+            eq(2, counts.size());
+            String[] row = Link_Optical.splitCsvLineSimple(counts.get(1));
+            eq(dtac ? "DTAC-TEST1" : "CPE-TEST1", row[1]);
+            // Total, used, free and reserved in each of the 1G, 10G and 100G groups.
+            eq(Arrays.asList("0","0","0","0", "4","1","3","1", "2","0","2","0"),
+                    Arrays.asList(row).subList(3, 15));
+        }
+    }
+
     private static void nokia() throws Exception {
         String log = "A:TEST#environment no more\nA:TEST#show port 1/1/c33/1 ethernet lldp remote-info\n"
                 + "Remote Peer Index 1 at timestamp 1:\nChassis Id : 00:11:22:33:44:55\n"
@@ -163,6 +197,7 @@ public final class VendorLldpIntegrityRegression {
             lanes();
             neighbors();
             interfaces();
+            huaweiFreePorts();
             nokia();
             zte();
         } finally {
