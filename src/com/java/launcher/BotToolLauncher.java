@@ -68,10 +68,10 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.56: Huawei 50GE ports reporting 50G now count in the 10G Free Port group for TRUE
-    // and DTAC. Dual-rate ports still follow Port BW, with 100G counted as 100G. LLDP keeps the
-    // reported speed.
-    private static final String FALLBACK_VERSION = "1.2.56";
+    // Version 1.2.57: Huawei 40GE, 50GE and 50|100GE ports with a positive Port BW below 100G count
+    // in the 10G Free Port group for TRUE and DTAC. 100G stays in 100G. Standard 1G ports and LLDP
+    // speeds remain unchanged.
+    private static final String FALLBACK_VERSION = "1.2.57";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";

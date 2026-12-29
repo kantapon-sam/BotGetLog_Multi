@@ -22,6 +22,8 @@ public class Link_Optical {
     private static final Pattern P_NODE_PREFIXED = Pattern.compile(
             "(?i)\\b((?:CPE|PN\\d?|PN|DN\\d?|DN|RN\\d?|RN|AGN\\d?|AGN|AN\\d?|AN)-[A-Z0-9-]+)\\b");
     private static final Pattern P_ALNUM7_ANY = Pattern.compile("(?i)(?<![A-Z0-9])([A-Z0-9]{7})(?![A-Z0-9])");
+    private static final Pattern P_HUAWEI_PORT_BW = Pattern.compile(
+            "(?i)([0-9]+(?:\\.[0-9]+)?)\\s*([MGT])(?:bps|bit/s)?");
     private static final Pattern P_NOKIA_CONNECTOR_PORT = Pattern.compile(
             "(?i)^(\\d+/\\d+/c\\d+)(?:/\\d+)?$");
 
@@ -841,12 +843,17 @@ public class Link_Optical {
         }
 
         String ifx = iface == null ? "" : iface.trim().toLowerCase(java.util.Locale.ROOT);
-        // Free Port groups Huawei 50G with 10G, just like dual-rate 50|100GE
-        // operating at 50G. Use Port BW and leave the LLDP measurement intact.
-        if (ifx.startsWith("40ge") || ifx.startsWith("50ge")) {
-            String speed = nz(bw).replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
-            if (ifx.startsWith("50ge") && speed.matches("50(?:\\.0+)?G(?:BPS)?")) return "10G";
-            if (!speed.matches("(?:1|10|25|100)(?:\\.0+)?(?:G|GBPS)")) return "";
+        // Inventory policy for Huawei high-speed ports. Only DataPort groups
+        // sub-100G rates together. The LLDP column keeps the actual Port BW.
+        if (ifx.startsWith("40ge") || ifx.startsWith("50ge") || ifx.startsWith("50|100ge")) {
+            Matcher speed = P_HUAWEI_PORT_BW.matcher(nz(bw).trim());
+            if (!speed.matches()) return "";
+            double rate = Double.parseDouble(speed.group(1));
+            String unit = speed.group(2);
+            if ("M".equalsIgnoreCase(unit)) rate /= 1000;
+            if ("T".equalsIgnoreCase(unit)) rate *= 1000;
+            if (rate > 0 && rate < 100) return "10G";
+            return rate == 100 ? "100G" : "";
         }
         if (ifx.matches("(?:gei|xgei|xxvgei|cgei)-.*") && !nz(bw).trim().isEmpty()) {
             // Multi-rate ZTE ports use collected BW. The operator intentionally

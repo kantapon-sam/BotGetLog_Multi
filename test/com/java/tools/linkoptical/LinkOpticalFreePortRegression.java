@@ -21,19 +21,29 @@ public final class LinkOpticalFreePortRegression {
     }
 
     private static void verifyHuaweiFreePortBandwidth() {
-        for (String port : new String[]{"50GE1/1/1", "50|100GE1/1/0"}) {
+        for (String port : new String[]{"40GE8/1/1", "50GE1/1/1", "50|100GE1/1/0"}) {
             assertEquals("10G", Link_Optical.normalizeBW(port, "50G"));
             assertEquals("10G", Link_Optical.normalizeBW(port, "50.0 Gbps"));
             assertEquals("100G", Link_Optical.normalizeBW(port, "100G"));
             assertEquals("100G", Link_Optical.normalizeBW(port, "100 Gbps"));
             assertEquals("10G", Link_Optical.normalizeBW(port, "10G"));
             assertEquals("10G", Link_Optical.normalizeBW(port, "25G"));
-            assertEquals("1G", Link_Optical.normalizeBW(port, "1G"));
+            assertEquals("10G", Link_Optical.normalizeBW(port, "1G"));
+            assertEquals("10G", Link_Optical.normalizeBW(port, "30G"));
+            assertEquals("10G", Link_Optical.normalizeBW(port, "40 Gbps"));
+            assertEquals("10G", Link_Optical.normalizeBW(port, "99.9G"));
+            assertEquals("10G", Link_Optical.normalizeBW(port, "50000Mbps"));
+            assertEquals("100G", Link_Optical.normalizeBW(port, "100000Mbps"));
+            assertEquals("", Link_Optical.normalizeBW(port, "0G"));
+            assertEquals("", Link_Optical.normalizeBW(port, "-10G"));
+            assertEquals("", Link_Optical.normalizeBW(port, "50G/100G"));
+            assertEquals("", Link_Optical.normalizeBW(port, null));
             assertEquals("", Link_Optical.normalizeBW(port, ""));
             assertEquals("", Link_Optical.normalizeBW(port, "unknown"));
         }
-        assertEquals("", Link_Optical.normalizeBW("50GE0/2/0", "30G"));
-        assertEquals("", Link_Optical.normalizeBW("40GE8/1/1", "40 Gbps"));
+        assertEquals("10G", Link_Optical.normalizeBW("50GE0/2/0", "30G"));
+        assertEquals("1G", Link_Optical.normalizeBW("GigabitEthernet1/1/1", "1G"));
+        assertEquals("1G", Link_Optical.normalizeBW("GE0/1/0", "1G"));
     }
 
     private static void verifyNokiaConnectorNormalization() {

@@ -134,8 +134,8 @@ public final class VendorLldpIntegrityRegression {
 
     private static void huaweiFreePorts() throws Exception {
         String[] ports = {"50GE1/1/1", "50GE8/1/1", "50|100GE1/1/0", "50|100GE8/1/0",
-                "50|100GE1/1/2", "50|100GE3/1/6", "50GE0/2/0", "40GE0/3/0"};
-        String[] speeds = {"50G", "50G", "50G", "50G", "100G", "100G", "30G", "40G"};
+                "50|100GE1/1/2", "50|100GE3/1/6", "50GE0/2/0", "40GE0/3/0", "GigabitEthernet0/1/1"};
+        String[] speeds = {"50G", "50G", "50G", "50G", "100G", "100G", "30G", "40G", "1G"};
         StringBuilder log = new StringBuilder(BASE + INTERFACES);
         for (int i = 0; i < ports.length; i++) {
             log.append(ports[i]).append(" current state : DOWN (ifindex: ").append(i + 1)
@@ -161,7 +161,7 @@ public final class VendorLldpIntegrityRegression {
             String[] row = Link_Optical.splitCsvLineSimple(counts.get(1));
             eq(dtac ? "DTAC-TEST1" : "CPE-TEST1", row[1]);
             // Total, used, free and reserved in each of the 1G, 10G and 100G groups.
-            eq(Arrays.asList("0","0","0","0", "4","1","3","1", "2","0","2","0"),
+            eq(Arrays.asList("1","0","1","0", "6","1","5","1", "2","0","2","0"),
                     Arrays.asList(row).subList(3, 15));
         }
     }
