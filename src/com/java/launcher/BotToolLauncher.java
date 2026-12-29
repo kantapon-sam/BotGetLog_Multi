@@ -2,6 +2,7 @@ package com.java.launcher;
 
 import com.java.shared.AppMetadata;
 import com.java.updater.AutoUpdateManager;
+import com.java.updater.SiteReference;
 import java.awt.Desktop;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -68,10 +69,10 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.57: Huawei 40GE, 50GE and 50|100GE ports with a positive Port BW below 100G count
-    // in the 10G Free Port group for TRUE and DTAC. 100G stays in 100G. Standard 1G ports and LLDP
-    // speeds remain unchanged.
-    private static final String FALLBACK_VERSION = "1.2.57";
+    // Version 1.2.58: Windows Auto Update syncs defaults/NEW_Site.csv from a verified site
+    // reference at launch and checks the Input cmdSet. Local settings are kept. Back up
+    // NEW_Site.csv before upgrading from 1.1.29 or earlier.
+    private static final String FALLBACK_VERSION = "1.2.58";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";
@@ -1751,8 +1752,11 @@ public class BotToolLauncher {
     }
 
     public static void main(String[] args) {
-        if (!AppMetadata.isRunningFromIde() && AutoUpdateManager.checkForUpdatesAtStartup()) {
-            return;
+        if (!AppMetadata.isRunningFromIde()) {
+            if (AutoUpdateManager.checkForUpdatesAtStartup()) {
+                return;
+            }
+            SiteReference.refresh();
         }
         SwingUtilities.invokeLater(() -> new BotToolLauncher().show());
     }

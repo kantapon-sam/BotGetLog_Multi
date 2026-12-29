@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -40,6 +41,7 @@ public class UpdaterMain {
     private static final String UPDATE_LOG_NAME = "update.log";
     private static final String UPDATE_LOG_RELATIVE_DIR = "_output\\System_Log";
     private static final String USER_INPUT_FILE_NAME = "UserInterface_Input.xlsx";
+    private static final Path SITE_REFERENCE = Paths.get("defaults", "NEW_Site.csv");
     private static final String CMDSET_SHEET = "cmdSet";
     private static final Set<String> JUNIPER_CN_NODES = new HashSet<String>(Arrays.asList(
             "HAMMBKBD1KW|10.185.0.11", "HAMMBKBD15W|10.185.0.12",
@@ -74,8 +76,9 @@ public class UpdaterMain {
             waitForFileToUnlock(launchJar, 30);
             Path stagingDir = Files.createTempDirectory("botgetlog-update-staging-");
             unzip(zipFile.toPath(), stagingDir);
-            syncTree(stagingDir, targetDir.toPath());
+            // A locked or invalid Input must not leave a new launcher claiming the update succeeded.
             synchronizeUserInputCmdSet(targetDir.toPath(), stagingDir);
+            syncTree(stagingDir, targetDir.toPath());
             cleanupLegacyArtifacts(targetDir.toPath());
             Files.deleteIfExists(zipFile.toPath());
             deleteDirectory(stagingDir);
@@ -148,7 +151,7 @@ public class UpdaterMain {
                         if (relative.toString().isEmpty()) {
                             return;
                         }
-                        if (isPreserved(relative)) {
+                        if (isPreserved(relative) || SITE_REFERENCE.equals(relative)) {
                             return;
                         }
                         if (!isAppManaged(relative)) {
@@ -173,6 +176,11 @@ public class UpdaterMain {
                 Path target = targetRoot.resolve(relative);
                 if (Files.isDirectory(source)) {
                     Files.createDirectories(target);
+                } else if (SITE_REFERENCE.equals(relative)) {
+                    // The public package contains only the header. Never replace a local reference.
+                    if (Files.notExists(target)) {
+                        Files.copy(source, target);
+                    }
                 } else {
                     Files.createDirectories(target.getParent());
                     Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
@@ -225,25 +233,31 @@ public class UpdaterMain {
         }
     }
 
-    private static void synchronizeUserInputCmdSet(Path targetRoot, Path stagingRoot) {
+    private static void synchronizeUserInputCmdSet(Path targetRoot, Path stagingRoot) throws Exception {
         Path userWorkbook = targetRoot.resolve(USER_INPUT_FILE_NAME);
         Path defaultWorkbook = stagingRoot.resolve("defaults").resolve(USER_INPUT_FILE_NAME);
-        Path tempWorkbook = targetRoot.resolve(USER_INPUT_FILE_NAME + ".cmdset.tmp");
-
-        if (!Files.isRegularFile(userWorkbook) || !Files.isRegularFile(defaultWorkbook)) {
-            log(targetRoot.toFile(), "cmdSet sync skipped because user/default workbook is missing.");
-            return;
+        if (Files.exists(targetRoot.resolve("~$" + USER_INPUT_FILE_NAME))) {
+            throw new IOException("Close UserInterface_Input.xlsx in Excel and retry the update.");
         }
-
+        Path tempWorkbook = Files.createTempFile(targetRoot, "cmdset-", ".tmp");
         try {
-            waitForFileToUnlock(userWorkbook.toFile(), 30);
-            try (Workbook target = WorkbookFactory.create(
-                    new BufferedInputStream(new FileInputStream(userWorkbook.toFile())));
-                    Workbook source = WorkbookFactory.create(
-                            new BufferedInputStream(new FileInputStream(defaultWorkbook.toFile())))) {
+            Map<String, String> expected;
+            if (Files.notExists(userWorkbook)) {
+                try (Workbook source = WorkbookFactory.create(defaultWorkbook.toFile(), null, true)) {
+                    commandCells(source);
+                }
+                Files.copy(defaultWorkbook, userWorkbook);
+                return;
+            }
+            String originalHash = AutoUpdateManager.sha256(userWorkbook.toFile());
+            try (InputStream input = new BufferedInputStream(Files.newInputStream(userWorkbook));
+                    Workbook target = WorkbookFactory.create(input);
+                    Workbook source = WorkbookFactory.create(defaultWorkbook.toFile(), null, true)) {
                 Sheet sourceSheet = source.getSheet(CMDSET_SHEET);
-                if (sourceSheet == null) {
-                    log(targetRoot.toFile(), "cmdSet sync skipped because defaults sheet is missing.");
+                expected = commandCells(source);
+                int changedTypes = updateJuniperNodeTypes(target, source);
+                if (changedTypes == 0 && expected.equals(commandCellsOrEmpty(target))) {
+                    log(targetRoot.toFile(), "cmdSet already matches the release.");
                     return;
                 }
 
@@ -256,30 +270,54 @@ public class UpdaterMain {
                     target.setSheetOrder(CMDSET_SHEET, existingIndex);
                 }
                 copySheetContent(sourceSheet, targetSheet);
-                updateJuniperNodeTypes(target, source);
 
                 try (FileOutputStream output = new FileOutputStream(tempWorkbook.toFile())) {
                     target.write(output);
                 }
             }
 
+            try (InputStream input = new BufferedInputStream(Files.newInputStream(tempWorkbook));
+                    Workbook check = WorkbookFactory.create(input)) {
+                if (!expected.equals(commandCells(check))) throw new IOException("cmdSet verification failed");
+            }
             Path backupDir = targetRoot.resolve("_output").resolve("System_Log").resolve("Input_Backup");
             Files.createDirectories(backupDir);
             Path backup = backupDir.resolve(USER_INPUT_FILE_NAME.replace(
                     ".xlsx", "_before_cmdSet_" + System.currentTimeMillis() + ".xlsx"));
-            Files.copy(userWorkbook, backup, StandardCopyOption.REPLACE_EXISTING);
-            Files.move(tempWorkbook, userWorkbook, StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(userWorkbook, backup);
+            if (!originalHash.equals(AutoUpdateManager.sha256(backup.toFile()))
+                    || !originalHash.equals(AutoUpdateManager.sha256(userWorkbook.toFile()))) {
+                throw new IOException("Input changed during update. Retry with the workbook closed.");
+            }
+            Files.move(tempWorkbook, userWorkbook, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             log(targetRoot.toFile(), "Synchronized cmdSet and matching Juniper CN types in UserInterface_Input.xlsx. Backup: "
                     + backup.getFileName());
-        } catch (Exception e) {
-            log(targetRoot.toFile(), "cmdSet sync failed; original workbook was not replaced: "
-                    + e.getMessage());
         } finally {
             try {
                 Files.deleteIfExists(tempWorkbook);
             } catch (IOException ignored) {
             }
         }
+    }
+
+    private static Map<String, String> commandCells(Workbook workbook) throws IOException {
+        Map<String, String> commands = commandCellsOrEmpty(workbook);
+        if (commands.isEmpty()) throw new IOException("Release cmdSet is missing or empty");
+        return commands;
+    }
+
+    private static Map<String, String> commandCellsOrEmpty(Workbook workbook) {
+        Map<String, String> commands = new HashMap<String, String>();
+        Sheet sheet = workbook.getSheet(CMDSET_SHEET);
+        if (sheet != null) {
+            for (Row row : sheet) {
+                for (Cell cell : row) {
+                    String value = cell.toString();
+                    if (!value.trim().isEmpty()) commands.put(cell.getAddress().formatAsString(), value);
+                }
+            }
+        }
+        return commands;
     }
 
     private static int updateJuniperNodeTypes(Workbook target, Workbook source) {

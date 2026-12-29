@@ -98,6 +98,7 @@
                 <include name="com/java/shared/DeviceEnableSettings*.class"/>
                 <include name="com/java/shared/ZteEnableFlow*.class"/>
                 <include name="com/java/updater/AutoUpdateManager.class"/>
+                <include name="com/java/updater/SiteReference.class"/>
                 <include name="com/java/updater/UpdateManifest.class"/>
                 <include name="com/java/updater/UpdatePromptDialog.class"/>
                 <include name="com/java/updater/UpdatePromptDialog$ProgressHandle.class"/>

@@ -21,7 +21,13 @@ verified dist archive as the source for both server deployments.
 3. Check package layout, JAR versions, required libraries and SHA-256 sums.
    Exclude operational workbooks, credentials, logs and local evidence. Keep
    release binaries in release storage, not Git source commits. The build sources the empty workbook and site list from `defaults/release/`. The release script checks both packaged templates against those files.
-4. Commit the validated source, fetch and preserve remote changes, then publish
+4. Run `scripts/check_release_defaults.py` with Python 3.9+ as part of packaging.
+   Verify the CSV pinned in `SiteReference.java` by launching an extracted copy.
+   Compare its SHA-256 and mapping count to the scheduled Bot's
+   `dist/defaults/NEW_Site.csv` before publishing. Stop on any mismatch.
+   A reference change needs an approved distribution source and an updated
+   digest. Never commit server workbooks, login data or a private CSV.
+5. Commit the validated source, fetch and preserve remote changes, then publish
    through a normal fast-forward-safe push. Tag the exact source used for the
    release. Do not move a published tag or replace an existing version's assets.
 
@@ -50,6 +56,10 @@ Do not interpret a local build as proof that a runtime was deployed.
    scheduler's existing cycle lock, recheck activity, and keep a verified backup
    of the installed collector. Verify the libraries, stage the tested JAR on
    the same filesystem, then atomically replace `dist/BotGetLog_TrueCorp.jar`.
+   Compare the active and default command sheets with the clean release workbook
+   using `python3 scripts/sync_release_cmdset.py --template <verified-defaults-xlsx> --dist <bot-dist>`.
+   For missing commands add `--apply --backup-dir <new-private-backup-directory>` under
+   the same lock, then recheck. Existing command differences need review.
    Validate the installed JAR offline before releasing the lock. Restore the
    backup if validation fails. Preserve workbooks, credentials, logs, budgets,
    cron and scheduler scripts. Leave the next run to the scheduler.

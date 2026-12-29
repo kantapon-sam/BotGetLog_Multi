@@ -21,8 +21,28 @@ The downloader retries failed downloads and can use the GitHub release-asset API
 when the normal download route fails. A failed checksum prevents installation.
 The updater keeps the operational `UserInterface_Input.xlsx`, `DTAC_Database.csv`, `_output` and
 `launcher-data`, including saved credentials and ZTE Enable settings. Application
-JARs, `defaults`, `lib`, `updater` and `README.TXT` are updated. Existing workbook
+JARs, the default workbook, `lib`, `updater` and `README.TXT` are updated. Existing workbook
 data is retained; supported command-set migrations are handled by the updater.
+
+Starting with 1.2.58 the updater keeps the installed site file through package
+cleanup and extraction. On the first launcher start of each release,
+[SiteReference](../../src/com/java/updater/SiteReference.java) compares
+`defaults/NEW_Site.csv` with the approved server digest. If needed, it fetches
+the pinned, already published CSV over HTTPS, normalizes Windows line endings,
+verifies SHA-256, backs up the previous file and replaces it atomically.
+The ZIP contains only a header until this first online launch. Failure keeps the
+previous file and retries at next startup. Check `_output/System_Log/update.log`
+and the `New site reference` line during Description export. This is a
+release snapshot. It does not continuously mirror edits on the server.
+
+Close Excel before updating. The updater compares all populated `cmdSet`
+cells, checks the saved workbook before installing it and stops on failure
+before changing the launcher version. An absent Input is initialized from the
+clean template. Backups are local under `_output/System_Log/Input_Backup`.
+
+Launchers from 1.1.30 onward use the incoming updater. Before upgrading from
+1.1.29 or earlier, back up the file outside the application and restore it
+after installation. Manual ZIP extraction can also overwrite local files.
 
 The dist ZIP contains the application files at its root, including
 `Bot Tool Launcher.jar`, `BotGetLog_TrueCorp.jar`, `BotGetLog_DTAC.jar`,

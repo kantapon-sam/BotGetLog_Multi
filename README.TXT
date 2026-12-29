@@ -58,8 +58,11 @@ Update behavior:
   See docs/guides/clls-backup-accounts.md; unknown or unreadable logs are retained.
 - Long GitHub release notes are parsed without recursive regex backtracking,
   preventing a Java 8 StackOverflowError before the launcher window opens.
-- The updater replaces application jars, defaults, lib, updater, and README.TXT.
-- The updater keeps UserInterface_Input.xlsx, _output, and launcher-data (including saved ZTE Enable passwords).
+- Auto Update checks the cmdSet in UserInterface_Input.xlsx against the release.
+  Close Excel before updating. Existing settings, device lists, _output, and launcher-data stay local.
+- On first launch per release, the launcher verifies the approved site reference and
+  saves it to defaults\NEW_Site.csv. A failed download leaves the old file in place
+  and retries next launch. Replaced files are backed up under _output\System_Log\Input_Backup.
 - SID.jar exports Huawei, ZTE, and Nokia loopback/SID rows. Segment_Routing_Prefix.jar remains as a compatibility entry point.
 
 ZTE Enable settings:

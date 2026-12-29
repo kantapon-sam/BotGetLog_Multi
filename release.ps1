@@ -414,6 +414,10 @@ function Assert-RequiredReleaseArtifacts {
             throw "The packaged $name must match the clean release template."
         }
     }
+    & python -B (Join-Path $ProjectRoot "scripts/check_release_defaults.py") `
+        --workbook (Join-Path $distDir "defaults/UserInterface_Input.xlsx") `
+        --site (Join-Path $distDir "defaults/NEW_Site.csv")
+    if ($LASTEXITCODE -ne 0) { throw "Release defaults failed validation." }
 
 }
 

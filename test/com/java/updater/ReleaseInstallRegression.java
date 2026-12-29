@@ -4,6 +4,7 @@ import com.java.shared.AppMetadata;
 import com.java.shared.DeviceEnableSettings;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,6 +23,11 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 /** Runs the release updater and relaunch in a disposable installation only. */
 public final class ReleaseInstallRegression {
+    private static final String SITE_FILE = "defaults/NEW_Site.csv";
+    private static final String HEADER = "OLD Site,REF LOC_ID,New Site\r\n";
+    private static final byte[] LOCAL_SITES = ("\uFEFF" + HEADER + "OLD0001,\"REF,01\",NEW0001\r\n")
+            .getBytes(StandardCharsets.UTF_8);
+
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
             Files.write(Paths.get("installed-version.txt"),
@@ -32,6 +38,7 @@ public final class ReleaseInstallRegression {
         Path release = Paths.get(args[1]).toAbsolutePath();
         String expected = args[2];
         Path sandbox = Files.createTempDirectory("bot-release-install-");
+        verifySiteDefaults(sandbox);
         Path target = Files.createDirectory(sandbox.resolve("installed"));
         try (Stream<Path> files = Files.walk(previous)) {
             for (Path p : (Iterable<Path>) files::iterator) {
@@ -42,6 +49,9 @@ public final class ReleaseInstallRegression {
                 else Files.copy(p, dest);
             }
         }
+        Path sites = target.resolve(SITE_FILE);
+        Files.createDirectories(sites.getParent());
+        Files.write(sites, LOCAL_SITES);
         Path input = target.resolve("UserInterface_Input.xlsx");
         try (Workbook book = new XSSFWorkbook()) {
             book.createSheet("deviceList_TRUE").createRow(0).createCell(0).setCellValue("KEEP-INVENTORY");
@@ -95,6 +105,7 @@ public final class ReleaseInstallRegression {
             throw new AssertionError("Updater timed out: " + log);
         }
         require(process.exitValue() == 0, "Updater failed: " + log);
+        require(java.util.Arrays.equals(LOCAL_SITES, Files.readAllBytes(sites)), "Installed NEW_Site.csv changed");
         Path marker = target.resolve("installed-version.txt");
         long deadline = System.currentTimeMillis() + 15000;
         // Files.write creates the marker before its bytes are visible. Wait
@@ -135,6 +146,7 @@ public final class ReleaseInstallRegression {
             require("set cli screen-length 0".equals(commands.getRow(1).getCell(juniper).toString()), "Pagination setup must stay first");
             require("show version".equals(commands.getRow(2).getCell(juniper).toString()), "Existing users did not receive show version");
             require("quit".equals(commands.getRow(9).getCell(juniper).toString()), "Complete Juniper command sequence lost");
+            require("HW-Interface".equals(commands.getRow(0).getCell(20).toString()), "HW-Interface missing");
         }
         for (Path p : new Path[]{history, prefs, target.resolve("DTAC_Database.csv"), target.resolve("local-only.bat"), prefs.resolveSibling("true-gateway.properties"), prefs.resolveSibling("true-clls-credentials.properties")})
             require("KEEP-USER-FILE".equals(new String(Files.readAllBytes(p), StandardCharsets.UTF_8)), "User file changed: " + p);
@@ -143,7 +155,45 @@ public final class ReleaseInstallRegression {
         require("SYNTHETIC-ENABLE-KEEP".equals(enable.loadZte().candidates().get(0)), "Enable password lost");
         require(!Files.exists(zip), "Updater did not consume package");
         System.out.println("PASS ReleaseInstallRegression: installed and relaunched " + expected
-                + "; inventory, credentials, custom data, history and preferences preserved; evidence=" + sandbox);
+                + "; NEW_Site.csv, inventory, credentials, custom data, history and preferences preserved; evidence=" + sandbox);
+    }
+
+    private static void verifySiteDefaults(Path sandbox) throws Exception {
+        Method sync = UpdaterMain.class.getDeclaredMethod("syncTree", Path.class, Path.class);
+        sync.setAccessible(true);
+        Path stage = Files.createDirectory(sandbox.resolve("stage"));
+        Path target = Files.createDirectory(sandbox.resolve("test-defaults"));
+        Path template = stage.resolve(SITE_FILE);
+        Path sites = target.resolve(SITE_FILE);
+        Files.createDirectories(template.getParent());
+        byte[] header = HEADER.getBytes(StandardCharsets.UTF_8);
+        Files.write(template, header);
+        sync.invoke(null, stage, target);
+        require(java.util.Arrays.equals(header, Files.readAllBytes(sites)), "Missing site file was not seeded");
+
+        // A package without the optional site template must still update the default workbook.
+        Files.delete(template);
+        Files.write(sites, LOCAL_SITES);
+        Path workbook = sites.resolveSibling("UserInterface_Input.xlsx");
+        Files.write(workbook, new byte[]{1});
+        Files.write(template.resolveSibling("UserInterface_Input.xlsx"), new byte[]{2});
+        sync.invoke(null, stage, target);
+        require(java.util.Arrays.equals(LOCAL_SITES, Files.readAllBytes(sites)), "Cleanup removed local site data");
+        require(java.util.Arrays.equals(new byte[]{2}, Files.readAllBytes(workbook)), "Default workbook was not updated");
+
+        try {
+            SiteReference.install(target, header);
+            throw new AssertionError("An empty reference was accepted");
+        } catch (java.io.IOException expected) {
+            require(expected.getMessage().contains("checksum"), "Unexpected site failure");
+        }
+        require(java.util.Arrays.equals(LOCAL_SITES, Files.readAllBytes(sites)), "Invalid reference replaced local data");
+        byte[] approved = Files.readAllBytes(Paths.get("defaults/NEW_Site.csv"));
+        SiteReference.install(target, approved);
+        require(SiteReference.SHA256.equals(AutoUpdateManager.sha256(sites.toFile())), "Server reference mismatch");
+        try (Stream<Path> backups = Files.list(target.resolve("_output/System_Log/Input_Backup"))) {
+            require(java.util.Arrays.equals(LOCAL_SITES, Files.readAllBytes(backups.findFirst().get())), "Site backup changed");
+        }
     }
 
     private static void require(boolean condition, String detail) {

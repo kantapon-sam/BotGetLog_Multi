@@ -352,7 +352,7 @@ public final class AutoUpdateManager {
         return openConnection(urlValue, "application/json, text/plain, */*");
     }
 
-    private static HttpURLConnection openConnection(String urlValue, String acceptHeader) throws IOException {
+    static HttpURLConnection openConnection(String urlValue, String acceptHeader) throws IOException {
         URL url = new URL(urlValue);
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
@@ -493,7 +493,7 @@ public final class AutoUpdateManager {
         }
     }
 
-    private static String sha256(File file) throws Exception {
+    static String sha256(File file) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (InputStream input = Files.newInputStream(file.toPath())) {
             byte[] buffer = new byte[8192];
@@ -510,7 +510,7 @@ public final class AutoUpdateManager {
         return hex.toString();
     }
 
-    private static void logUpdate(String message) {
+    static void logUpdate(String message) {
         logUpdate(message, null);
     }
 

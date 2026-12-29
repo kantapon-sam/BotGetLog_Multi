@@ -14,8 +14,9 @@
 3. ตั้งค่าบัญชีและไฟล์งานในโปรแกรมก่อนเริ่มเก็บข้อมูล ดูรายการเครื่องมือและไฟล์ที่ต้องใช้ใน [README.TXT](README.TXT)
 4. เมื่อมีรุ่นใหม่ โปรแกรมตรวจ Auto Update ตอนเปิดและให้ผู้ใช้ยืนยันก่อนติดตั้ง
 
-Auto Update เก็บไฟล์งาน `UserInterface_Input.xlsx`, ผลลัพธ์ `_output` และการตั้งค่า
-`launcher-data` ไว้ ดู [รายละเอียด Auto Update](docs/maintainers/auto-update.md)
+ปิด Excel ก่อนอัปเดต โปรแกรมจะปรับชีต `cmdSet` ใน `UserInterface_Input.xlsx` และตรวจตารางเทียบรหัส
+`defaults/NEW_Site.csv` ตอนเปิดรุ่นใหม่ครั้งแรก ข้อมูลบัญชี รายชื่ออุปกรณ์ ผลลัพธ์ `_output` และการตั้งค่า
+`launcher-data` เก็บในเครื่องเดิม ดู [รายละเอียด Auto Update](docs/maintainers/auto-update.md)
 
 ## คู่มือที่ใช้บ่อย
 
