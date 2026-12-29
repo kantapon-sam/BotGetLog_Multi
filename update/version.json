@@ -1,6 +1,6 @@
 {
-  "version": "1.2.53",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.53/BotGetLog_Multi-dist-1.2.53.zip",
-  "sha256": "3fd6f3a0eb8f854edade7c5b24c0ed3acac072351e9aa3d803933878489ab9b8",
-  "notes": "Released 1.2.53: TRUE Link Optical now selects a unique two-way Huawei LLDP port match when multiple neighbors are present. Single-neighbor ports, ambiguous results and DTAC Ring exports keep their previous behavior."
+  "version": "1.2.54",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.54/BotGetLog_Multi-dist-1.2.54.zip",
+  "sha256": "066bec4de7a832eed9aef1b7e240a917a190d48ca28227efd9f0c3cdd53a0133",
+  "notes": "Released 1.2.54: Huawei LLDP port names containing commas or quotes now stay in one CSV field. Bandwidth, traffic, optical power, CRC and equipment values remain aligned in new exports."
 }
