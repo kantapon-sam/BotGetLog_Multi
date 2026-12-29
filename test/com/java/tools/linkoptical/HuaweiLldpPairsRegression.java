@@ -63,7 +63,16 @@ public final class HuaweiLldpPairsRegression {
         List<String> both = export(dir, false, b, a);
         check(both, A, B, Y);
         check(both, B, A, X);
-        check(export(dir, true, a, b), A, RADIO, Z);
+        check(export(dir, true, a, b), A, B, Y);
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        names.put(A, "CPE-MappedA");
+        names.put(B, "DN-MappedB");
+        Link_Optical.ProcessResult dtac = Link_Optical.processFiles(new File[]{a,b},
+                Files.createTempDirectory(dir, "dtac").toFile(), false, names);
+        List<String> mapped = Files.readAllLines(dtac.getFullLldpFile().toPath());
+        check(mapped, "CPE-MappedA", "DN-MappedB", Y);
+        check(mapped, "DN-MappedB", "CPE-MappedA", X);
+        check(export(dir, true, a), A, RADIO, Z);
         check(export(dir, false, a), A, RADIO, Z);
         File alias = log(dir, 4, B, Y, "UP", 1, peer(1, A, X));
         check(export(dir, false, a, b, alias), A, RADIO, Z);

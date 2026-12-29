@@ -28,8 +28,6 @@ public final class LiveNodeHealthParser {
         String syntheticPath = "[0]" + safe(ip) + "_" + safe(node) + "_"
                 + vendorCmdSet + "_LIVE.txt";
         try {
-            Map<String, double[]> huaweiLaneAverages = vendorCmdSet.startsWith("HW")
-                    ? parseHuaweiLaneAverages(transcript) : Collections.<String, double[]>emptyMap();
             String csv = Check_Link_Optical.Sub(new BufferedReader(new StringReader(transcript)), syntheticPath);
             List<PortSnapshot> detailed = new ArrayList<PortSnapshot>();
             String safeCsv = csv == null ? "" : csv.trim();
@@ -55,11 +53,6 @@ public final class LiveNodeHealthParser {
                 String distance = field(fields, 13);
                 Double tx = number(field(fields, 14));
                 Double rx = number(field(fields, 15));
-                double[] laneAverage = huaweiLaneAverages.get(normalizePortKey(port));
-                if (laneAverage != null) {
-                    tx = laneAverage[0];
-                    rx = laneAverage[1];
-                }
                 String rxWarning = field(fields, 16);
                 boolean hasOptical = !wavelength.isEmpty() || !distance.isEmpty() || !rxWarning.isEmpty()
                         || meaningful(tx) || meaningful(rx);
@@ -535,51 +528,6 @@ public final class LiveNodeHealthParser {
         }
         rows.add(new PortSnapshot(port, state, description, speed, "", "", null, null,
                 "", false, "NO_DATA", crcInput, null, crcInput));
-    }
-
-    private static Map<String, double[]> parseHuaweiLaneAverages(String transcript) {
-        Map<String, double[]> result = new LinkedHashMap<String, double[]>();
-        if (transcript == null || transcript.isEmpty()) {
-            return result;
-        }
-        Pattern portPattern = Pattern.compile(
-                "^\\s*(\\S+)\\s+current state\\s*:", Pattern.CASE_INSENSITIVE);
-        Pattern lanePattern = Pattern.compile(
-                "Rx\\d+\\s+Power:\\s*([-+0-9.]+)dBm,\\s*Tx\\d+\\s+Power:\\s*([-+0-9.]+)dBm",
-                Pattern.CASE_INSENSITIVE);
-        String currentPort = "";
-        double rxSum = 0.0d;
-        double txSum = 0.0d;
-        int laneCount = 0;
-        for (String line : transcript.split("\\r?\\n")) {
-            Matcher portMatcher = portPattern.matcher(line);
-            if (portMatcher.find()) {
-                putHuaweiLaneAverage(result, currentPort, txSum, rxSum, laneCount);
-                currentPort = HuaweiLivePort.isPhysicalPort(portMatcher.group(1)) ? portMatcher.group(1) : "";
-                rxSum = txSum = 0.0d;
-                laneCount = 0;
-                continue;
-            }
-            if (currentPort.isEmpty()) {
-                continue;
-            }
-            Matcher laneMatcher = lanePattern.matcher(line);
-            while (laneMatcher.find()) {
-                rxSum += Double.parseDouble(laneMatcher.group(1));
-                txSum += Double.parseDouble(laneMatcher.group(2));
-                laneCount++;
-            }
-        }
-        putHuaweiLaneAverage(result, currentPort, txSum, rxSum, laneCount);
-        return result;
-    }
-
-    private static void putHuaweiLaneAverage(Map<String, double[]> result, String port,
-            double txSum, double rxSum, int laneCount) {
-        if (result == null || safe(port).isEmpty() || laneCount <= 1) {
-            return;
-        }
-        result.put(normalizePortKey(port), new double[]{txSum / laneCount, rxSum / laneCount});
     }
 
     private static List<PortSnapshot> mergePortSummary(List<PortSnapshot> summary,

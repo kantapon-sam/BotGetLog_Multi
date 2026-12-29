@@ -18,12 +18,22 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Evidence belongs to one TRUE export. Never join to an older file outside this batch. */
+/** Evidence belongs to one export. Never join to an older file outside this batch. */
 final class HuaweiLldpPairs {
     private final Map<String, Block> ports = new HashMap<>();
     private final Set<String> names = new HashSet<>(), ips = new HashSet<>();
     private final Set<String> duplicateNames = new HashSet<>(), duplicateIps = new HashSet<>();
     private String device, address;
+    private final Map<String, String> aliases;
+
+    HuaweiLldpPairs(Map<String, String> aliases) {
+        this.aliases = aliases;
+    }
+
+    private String exportName(String raw) {
+        String mapped = aliases.isEmpty() ? null : Link_Optical.mappedDevice(raw, aliases);
+        return mapped == null ? raw : mapped;
+    }
 
     private static String normalized(String s) {
         return s.trim().toUpperCase(Locale.ROOT);
@@ -34,9 +44,9 @@ final class HuaweiLldpPairs {
     }
 
     void beginDevice(String name, String ip) {
-        device = normalized(name);
+        device = exportName(name).trim();
         address = ip.trim();
-        if (!names.add(device)) duplicateNames.add(device);
+        if (!names.add(normalized(device))) duplicateNames.add(normalized(device));
         if (!ips.add(address)) duplicateIps.add(address);
     }
 
@@ -53,7 +63,7 @@ final class HuaweiLldpPairs {
         return block;
     }
 
-    static final class Block {
+    final class Block {
         final String device, address, localPort, key;
         final int expected;
         final List<String> peers = new ArrayList<>(1);
@@ -86,7 +96,7 @@ final class HuaweiLldpPairs {
 
         void finishPeer() {
             if (name == null || port == null || name.isEmpty() || port.isEmpty()) invalid = true;
-            else peers.add(key(name, port));
+            else peers.add(key(exportName(name), port));
             name = port = null;
         }
     }
@@ -107,14 +117,14 @@ final class HuaweiLldpPairs {
 
     private boolean valid(Block b) {
         return b != null && b.row > 0 && !b.invalid
-                && !duplicateNames.contains(b.device) && !duplicateIps.contains(b.address);
+                && !duplicateNames.contains(normalized(b.device)) && !duplicateIps.contains(b.address);
     }
 
     private Block uniqueReverse(Block local) {
         Block result = null;
         for (String peer : local.peers) {
             Block other = ports.get(peer);
-            if (!valid(other) || other.device.equals(local.device) || !other.peers.contains(local.key)) continue;
+            if (!valid(other) || other.device.equalsIgnoreCase(local.device) || !other.peers.contains(local.key)) continue;
             if (result != null && result != other) return null;
             result = other;
         }
@@ -150,7 +160,7 @@ final class HuaweiLldpPairs {
                         if (values.length < 7 || !peer.peers.contains(key(values[0], values[2]))) {
                             throw new IOException("Unexpected LLDP export row " + index);
                         }
-                        values[5] = peer.device;
+                        values[5] = aliases.isEmpty() ? normalized(peer.device) : peer.device;
                         values[6] = peer.localPort;
                         line = Link_Optical.csvRow(values);
                     }

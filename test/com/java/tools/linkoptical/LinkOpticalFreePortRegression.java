@@ -11,6 +11,10 @@ public final class LinkOpticalFreePortRegression {
         verifyNokiaConnectorUsage();
         verifyNokiaConnectorIsCountedOnce();
         assertEquals("1G", Link_Optical.normalizeBW("ge-0/0/0", "100Mbps"));
+        assertEquals("", Link_Optical.normalizeBW("50GE1/1/1", "50G"));
+        assertEquals("", Link_Optical.normalizeBW("40GE8/1/1", "40 Gbps"));
+        assertEquals("10G", Link_Optical.normalizeBW("50GE1/1/1", "10G"));
+        assertEquals("100G", Link_Optical.normalizeBW("50|100GE1/1/1", "100G"));
         assertEquals("10G", Link_Optical.normalizeBW("xe-0/0/0", "1Gbps"));
         assertEquals("100G", Link_Optical.normalizeBW("et-0/0/0", "100Gbps"));
         assertEquals("", Link_Optical.normalizeBW("et-0/0/0", "40Gbps"));

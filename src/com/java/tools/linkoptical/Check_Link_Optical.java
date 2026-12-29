@@ -100,6 +100,7 @@ public class Check_Link_Optical {
             boolean inLLDP = false;
 
             String currentLocalPort = null;
+            boolean singlePeer = false;
             String neighborName = null;
             String neighborPort = null;
             HuaweiLldpPairs.Block block = null;
@@ -133,12 +134,10 @@ Pattern pHasNeighbor = Pattern.compile(
                 // Example: GigabitEthernet0/6/0 has 1 neighbor(s):
                 Matcher mHas = pHasNeighbor.matcher(t);
                 if (mHas.find()) {
-                    // flush previous (safety)
-                    if (currentLocalPort != null && neighborName != null && neighborPort != null) {
-                        lldpMap.put(currentLocalPort, new String[]{neighborName, neighborPort});
-                    }
+                    recordHuaweiPeer(lldpMap, currentLocalPort, neighborName, neighborPort, singlePeer);
 
                     currentLocalPort = mHas.group(1).trim();
+                    singlePeer = "1".equals(mHas.group(2));
                     if (pairs != null) block = pairs.beginPort(currentLocalPort, mHas.group(2));
                     neighborName = null;
                     neighborPort = null;
@@ -149,31 +148,25 @@ Pattern pHasNeighbor = Pattern.compile(
                     continue;
                 }
 
-                // neighbor = System name (cut after ':')
                 if (block != null) block.accept(t);
-                String tl = t.toLowerCase();
-
-                if (tl.startsWith("sysname:") || tl.startsWith("system name")) {
-                    int p = t.indexOf(':');
-                    if (p >= 0) {
-                        neighborName = t.substring(p + 1).trim();
-                        if (peers != null) peers.add(neighborName);
-                    }
-                }
-
-                if (tl.startsWith("portid:") || tl.startsWith("port id")) {
-                    int p = t.indexOf(':');
-                    if (p >= 0) {
-                        neighborPort = t.substring(p + 1).trim();
-                    }
+                int colon = t.indexOf(':');
+                if (colon < 0) continue;
+                String field = t.substring(0, colon).trim();
+                if (field.equalsIgnoreCase("Neighbor index")) {
+                    // Never combine one peer's name with the next peer's port.
+                    // If the last block is incomplete retain the last complete one.
+                    recordHuaweiPeer(lldpMap, currentLocalPort, neighborName, neighborPort, false);
+                    neighborName = neighborPort = null;
+                } else if (field.equalsIgnoreCase("Sysname") || field.equalsIgnoreCase("System name")) {
+                    neighborName = t.substring(colon + 1).trim();
+                    if (peers != null) peers.add(neighborName);
+                } else if (field.equalsIgnoreCase("PortID") || field.equalsIgnoreCase("Port ID")) {
+                    neighborPort = t.substring(colon + 1).trim();
                 }
             }
 
             if (peers != null) return "";
-            // flush last (safety)
-            if (currentLocalPort != null && neighborName != null && neighborPort != null) {
-                lldpMap.put(currentLocalPort, new String[]{neighborName, neighborPort});
-            }
+            recordHuaweiPeer(lldpMap, currentLocalPort, neighborName, neighborPort, singlePeer);
             boolean inIntf = false;
             String currentIntf = "";
             String currentState = "";
@@ -181,9 +174,7 @@ Pattern pHasNeighbor = Pattern.compile(
             String bw = "";
             String distance = "";
             String wavelength = "";
-            String rxWarn = "";
-            float txSum = 0, rxSum = 0;
-            int txCount = 0, rxCount = 0;
+            HuaweiOpticalMetrics optical = new HuaweiOpticalMetrics();
             String inRate = "0", outRate = "0";
             String inTime = "", outTime = "";
             String crc = "0";
@@ -215,8 +206,8 @@ Pattern pHasNeighbor = Pattern.compile(
 
                             Str_LLDP_all += huaweiCsvRow(siteCode, ipLoopback, currentIntf, currentState,
                                     desc, nName, formatNeighborPort(nIf), bw, decimal(inGb), inTime,
-                                    decimal(outGb), outTime, wavelength, distance, decimal(txSum),
-                                    decimal(rxSum), rxWarn, crc, version, equipment);
+                                    decimal(outGb), outTime, wavelength, distance, optical.tx(),
+                                    optical.rx(), optical.warningRange(), crc, version, equipment);
 
                         }
 
@@ -225,9 +216,8 @@ Pattern pHasNeighbor = Pattern.compile(
                     // reset
                     currentIntf = nextHuaweiIntf;
                     currentState = getValueAfter(l, "current state :", "\\(");
-                    desc = bw = distance = wavelength = rxWarn = "";
-                    txSum = rxSum = 0;
-                    txCount = rxCount = 0;
+                    desc = bw = distance = wavelength = "";
+                    optical = new HuaweiOpticalMetrics();
                     inRate = outRate = "0";
                     inTime = outTime = "";
                     crc = "0";
@@ -235,7 +225,7 @@ Pattern pHasNeighbor = Pattern.compile(
                 }
 
                 if (l.contains("Description:")) {
-                    desc = l.split("Description:")[1].trim();
+                    desc = l.substring(l.indexOf("Description:") + "Description:".length()).trim();
                 }
                 if (l.contains("Port BW:")) {
                     bw = getValueAfter(l, "Port BW:", ",").trim();
@@ -281,53 +271,7 @@ Pattern pHasNeighbor = Pattern.compile(
                     }
                 }
 
-                if (l.contains("Rx Warning range")) {
-                    rxWarn = getSafePart(l, "Rx Warning range:", "dBm").trim();
-                    rxWarn = rxWarn.replaceAll("\\s*,\\s*", "<>");
-                    rxWarn = rxWarn.replaceAll("\\s+", "");
-                }
-
-                if (l.matches(".*Rx\\d+ Power:.*Tx\\d+ Power:.*")) {
-                    Pattern p = Pattern.compile("Rx\\d+ Power:\\s*([\\-0-9\\.]+)dBm,\\s*Tx\\d+ Power:\\s*([\\-0-9\\.]+)dBm");
-                    Matcher m = p.matcher(l);
-                    while (m.find()) {
-                        rxSum += Float.parseFloat(m.group(1));
-                        txSum += Float.parseFloat(m.group(2));
-                        rxCount++;
-                        txCount++;
-                    }
-
-                } else if (l.contains("Rx Power:")) {
-                    try {
-                        String rxStr = getSafePart(l, "Rx Power:", "dBm").trim();
-                        rxSum += Float.parseFloat(rxStr);
-                        rxCount++;
-
-                        if (l.contains("Warning range:") || l.contains("Working range:")) {
-                            String key = l.contains("Warning range:") ? "Warning range:" : "Working range:";
-                            String warn = getSafePart(l, key, "dBm").trim();
-
-                            warn = warn.replaceAll("\\s*,\\s*", "<>").replaceAll("\\s+", "");
-
-                            if (!warn.startsWith("[") && !warn.endsWith("]")) {
-                                warn = "[" + warn + "]";
-                            }
-
-                            rxWarn = warn;
-                        }
-
-                    } catch (Exception e) {
-                        // ignore
-                    }
-                } else if (l.contains("Tx Power:")) {
-                    try {
-                        String txStr = getSafePart(l, "Tx Power:", "dBm").trim();
-                        txSum += Float.parseFloat(txStr);
-                        txCount++;
-                    } catch (Exception e) {
-                        // ignore
-                    }
-                }
+                optical.accept(l);
 
                 if (l.contains("Input peak rate") && l.contains("Record time")) {
                     inRate = getSafePart(l, "Input peak rate", "bits/sec").trim();
@@ -371,8 +315,8 @@ Pattern pHasNeighbor = Pattern.compile(
 
                     Str_LLDP_all += huaweiCsvRow(siteCode, ipLoopback, currentIntf, currentState,
                             desc, nName, formatNeighborPort(nIf), bw, decimal(inGb), inTime,
-                            decimal(outGb), outTime, wavelength, distance, decimal(txSum),
-                            decimal(rxSum), rxWarn, crc, version, equipment);
+                            decimal(outGb), outTime, wavelength, distance, optical.tx(),
+                            optical.rx(), optical.warningRange(), crc, version, equipment);
 
                 }
             }
@@ -553,8 +497,8 @@ Pattern pHasNeighbor = Pattern.compile(
                         rec.put("Wavelength", wavelength);
                         rec.put("Distance", optDistance);
 
-                        rec.put("RxPower", String.format("%.2f", rxAvg));
-                        rec.put("TxPower", String.format("%.2f", txAvg));
+                        rec.put("RxPower", String.format(Locale.ROOT, "%.2f", rxAvg));
+                        rec.put("TxPower", String.format(Locale.ROOT, "%.2f", txAvg));
                         rec.put("WarningRange", warn);
                         rec.put("Status", status);
 
@@ -761,8 +705,8 @@ Pattern pHasNeighbor = Pattern.compile(
                     rec.put("MaxBW", bw);
                     rec.put("Wavelength", wavelength);
                     rec.put("Distance", optDistance);
-                    rec.put("RxPower", String.format("%.2f", rxAvg));
-                    rec.put("TxPower", String.format("%.2f", txAvg));
+                    rec.put("RxPower", String.format(Locale.ROOT, "%.2f", rxAvg));
+                    rec.put("TxPower", String.format(Locale.ROOT, "%.2f", txAvg));
                     rec.put("WarningRange", warn);
                     rec.put("Status", status);
                     opticalRecords.add(rec);
@@ -783,8 +727,8 @@ Pattern pHasNeighbor = Pattern.compile(
                 rec.put("Wavelength", wavelength);
                 rec.put("Distance", optDistance);
 
-                rec.put("RxPower", String.format("%.2f", rxAvg));
-                rec.put("TxPower", String.format("%.2f", txAvg));
+                rec.put("RxPower", String.format(Locale.ROOT, "%.2f", rxAvg));
+                rec.put("TxPower", String.format(Locale.ROOT, "%.2f", txAvg));
                 if (warn != null && warn.contains(",")) {
                     warn = warn.replaceAll("\\s*,\\s*", "<>");
                 }
@@ -847,8 +791,8 @@ Pattern pHasNeighbor = Pattern.compile(
                         rec.put("Oper", oper_if);
                         rec.put("CRC", crc_if);
                         rec.put("Bandwidth", bandwidth_if);
-                        rec.put("InPeak(G)", String.format("%.6f", inPeakGbps_if));
-                        rec.put("OutPeak(G)", String.format("%.6f", outPeakGbps_if));
+                        rec.put("InPeak(G)", String.format(Locale.ROOT, "%.6f", inPeakGbps_if));
+                        rec.put("OutPeak(G)", String.format(Locale.ROOT, "%.6f", outPeakGbps_if));
                         rec.put("InTime(TH)", inTime_if);
                         rec.put("OutTime(TH)", outTime_if);
                         intfRecords.add(rec);
@@ -930,8 +874,8 @@ Pattern pHasNeighbor = Pattern.compile(
                 rec.put("Oper", oper_if);
                 rec.put("CRC", crc_if);
                 rec.put("Bandwidth", bandwidth_if);
-                rec.put("InPeak(G)", String.format("%.6f", inPeakGbps_if));
-                rec.put("OutPeak(G)", String.format("%.6f", outPeakGbps_if));
+                rec.put("InPeak(G)", String.format(Locale.ROOT, "%.6f", inPeakGbps_if));
+                rec.put("OutPeak(G)", String.format(Locale.ROOT, "%.6f", outPeakGbps_if));
                 rec.put("InTime(TH)", inTime_if);
                 rec.put("OutTime(TH)", outTime_if);
                 intfRecords.add(rec);
@@ -1503,6 +1447,17 @@ Pattern pHasNeighbor = Pattern.compile(
         return String.format(Locale.ROOT, "%.2f", value);
     }
 
+    private static void recordHuaweiPeer(Map<String, String[]> peers, String local, String name,
+                                         String port, boolean singlePeer) {
+        if (local == null || name == null) return;
+        if (!name.isEmpty() && port != null && !port.isEmpty()) {
+            peers.put(local, new String[]{name, port});
+        } else if (singlePeer) {
+            // Single peers can have a missing name or ID. Retain the known field.
+            peers.putIfAbsent(local, new String[]{name, port == null ? "" : port});
+        }
+    }
+
     private static String getHuaweiInterfaceName(String line) {
         if (line == null) {
             return "";
@@ -1524,7 +1479,11 @@ Pattern pHasNeighbor = Pattern.compile(
                 || value.equalsIgnoreCase("GigabitEthernet0/0/0")) {
             return false;
         }
-        return value.matches("^(GE|GigabitEthernet|100GE|[0-9]+\\|100GE).*");
+        // Keep legacy forms, add the optical names also supported in Live.
+        // Plain Ethernet management ports are intentionally excluded.
+        return value.matches("^(GE|GigabitEthernet|100GE|[0-9]+\\|100GE).*")
+                || (HuaweiLivePort.isPhysicalPort(value)
+                    && !value.regionMatches(true, 0, "Ethernet", 0, 8));
     }
 
     private static String getZteInterfaceName(String line) {
@@ -1730,14 +1689,15 @@ Pattern pHasNeighbor = Pattern.compile(
     static String cleanNokiaNeighborPort(String portId, String portDescription) {
         String value = portId == null ? "" : portId.trim();
 
-        if (value.contains(",")) {
+        // A Nokia peer may advertise a literal PCI-E port ID. Its comma
+        // belongs to the ID, unlike the suffix in "1/1/24, 1-Gig Ethernet".
+        if (value.contains(",") && !value.matches("(?i)PCI-E\\s+Slot\\s+\\d+,\\s*Port\\s+\\d+\\*?")) {
             value = value.split(",", 2)[0].trim();
         }
-
-value = value.replace("*", "").replace("\"", "").trim();
-        return value;
+        return value.replace("*", "").replace("\"", "").trim();
     }
-private static String csvSafe(String value) {
+
+    private static String csvSafe(String value) {
     if (value == null) {
         return "";
     }

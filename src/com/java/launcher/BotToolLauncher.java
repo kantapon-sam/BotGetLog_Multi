@@ -68,9 +68,10 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.54: Huawei LLDP port names containing commas or quotes now stay in one CSV field.
-    // Bandwidth, traffic, optical power, CRC and equipment values remain aligned in new exports.
-    private static final String FALLBACK_VERSION = "1.2.54";
+    // Version 1.2.55: TRUE and DTAC now check reciprocal Huawei LLDP neighbors. Multi-lane optical
+    // readings retain out-of-range values without summing dBm. Includes Huawei interface and empty
+    // description fixes, Nokia port IDs and ZTE decimal formatting.
+    private static final String FALLBACK_VERSION = "1.2.55";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";

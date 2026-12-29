@@ -229,13 +229,13 @@ public class Link_Optical {
     }
 
     public static ProcessResult processFiles(File[] inputFiles, File outputDir, boolean showDialogs) throws Exception {
-        return export(inputFiles, outputDir, showDialogs, java.util.Collections.emptyMap(), new HuaweiLldpPairs());
+        return processFiles(inputFiles, outputDir, showDialogs, java.util.Collections.emptyMap());
     }
 
     public static ProcessResult processFiles(File[] inputFiles, File outputDir, boolean showDialogs,
                                              Map<String, String> deviceNames) throws Exception {
-        // DTAC Ring applies its own name mapping and neighbor policy.
-        return export(inputFiles, outputDir, showDialogs, deviceNames, null);
+        // Resolve each network independently in the same namespace as its exported rows.
+        return export(inputFiles, outputDir, showDialogs, deviceNames, new HuaweiLldpPairs(deviceNames));
     }
 
     private static ProcessResult export(File[] inputFiles, File outputDir, boolean showDialogs,
@@ -322,13 +322,13 @@ public class Link_Optical {
                                 juniperNames.add(normalizeJuniperIdentity(values[0]));
                             }
                             rowNumber++;
-                            if (huawei && pairs != null) pairs.observe(values, rowNumber);
+                            if (huawei) pairs.observe(values, rowNumber);
                             fwAll.write(aggregation.append(legacyRow, values.length > 2 ? values[2] : "") + "\n");
                         }
                     }
                 }
             }
-            if (pairs != null) pairs.resolve(fullFile);
+            pairs.resolve(fullFile);
             System.out.println("[INFO] Generated " + output_LLDP);
 
             // =========================
@@ -615,11 +615,14 @@ public class Link_Optical {
         return name;
     }
 
+    static String mappedDevice(String value, Map<String, String> names) {
+        return names.get(value.trim().split("\\.", 2)[0].toUpperCase(java.util.Locale.ROOT));
+    }
+
     private static String renamedDevices(String line, String[] values, Map<String, String> names) {
         boolean changed = false;
         for (int i : new int[]{0, 5}) {
-            String original = values[i].trim().split("\\.", 2)[0].toUpperCase(java.util.Locale.ROOT);
-            String name = names.get(original);
+            String name = mappedDevice(values[i], names);
             if (name != null) {
                 values[i] = name;
                 changed = true;
@@ -837,7 +840,13 @@ public class Link_Optical {
             return "100G";
         }
 
-        String ifx = iface == null ? "" : iface.trim().toLowerCase();
+        String ifx = iface == null ? "" : iface.trim().toLowerCase(java.util.Locale.ROOT);
+        // Newly supported Huawei 40GE/50GE interfaces stay visible in LLDP.
+        // They have no dedicated Free Port column. Do not inflate 10G capacity.
+        if (ifx.startsWith("40ge") || ifx.startsWith("50ge")) {
+            String speed = nz(bw).replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
+            if (!speed.matches("(?:1|10|25|100)(?:\\.0+)?(?:G|GBPS)")) return "";
+        }
         if (ifx.matches("(?:gei|xgei|xxvgei|cgei)-.*") && !nz(bw).trim().isEmpty()) {
             // Multi-rate ZTE ports use collected BW. The operator intentionally
             // counts 25G in the existing 10G Free port category.
