@@ -40,6 +40,7 @@ public final class DailyCollectionBudget {
     interface CompletionCheck { boolean complete(java.io.File file, String commandSet) throws IOException; }
     private final CompletionCheck completionCheck;
     private final DailyUniqueNodeBudget uniqueNodes;
+    private final Map<String, StateRecheck> stateRechecks;
 
     public DailyCollectionBudget(Path directory, int limit, Clock clock) throws IOException {
         this(directory, limit, clock, DailyCollectionBudget::validateLog);
@@ -53,6 +54,7 @@ public final class DailyCollectionBudget {
         this.clock = clock;
         this.collectionDay = CollectionCycle.resolve(clock);
         this.completionCheck = completionCheck;
+        this.stateRechecks = readStateRechecks(collectionDay);
         int uniqueLimit = DailyUniqueNodeBudget.configuredLimit(this.root, this.collectionDay);
         this.uniqueNodes = uniqueLimit == 0 ? null : new DailyUniqueNodeBudget(this.root, this.collectionDay, uniqueLimit);
         this.mutex = MUTEXES.computeIfAbsent(root, key -> new ReentrantLock(true));
@@ -125,7 +127,8 @@ public final class DailyCollectionBudget {
             int used = count(day, ip);
             if (pairBlocked) return new Availability(false, "PAIR_RESERVATION_BLOCKED", used, limit, day);
             if (day.equals(prepaid.get(ip))) return new Availability(true, "PAIR_RESERVED", used, limit, day);
-            if (rxComplete(day, ip)) return new Availability(false, "RX_LOG_ALREADY_COMPLETE", used, limit, day);
+            if (rxComplete(day, ip) && !canRecheck(day, ip))
+                return new Availability(false, "RX_LOG_ALREADY_COMPLETE", used, limit, day);
             if (uniqueNodes != null && !uniqueNodes.available(ip))
                 return new Availability(false, "DAILY_UNIQUE_LIMIT", used, limit, day);
             return new Availability(used < limit, used < limit ? "AVAILABLE" : "DAILY_LIMIT", used, limit, day);
@@ -157,7 +160,8 @@ public final class DailyCollectionBudget {
                 return true;
             }
             int used = count(day, ip);
-            if (rxComplete(day, ip)) {
+            boolean completedRx = rxComplete(day, ip);
+            if (completedRx && (!"PRIMARY_OR_SELECTED".equals(reason) || !canRecheck(day, ip))) {
                 defer(day, ip, "RX_LOG_ALREADY_COMPLETE");
                 return false;
             }
@@ -169,9 +173,66 @@ public final class DailyCollectionBudget {
                 defer(day, ip, "DAILY_UNIQUE_LIMIT");
                 return false;
             }
-            consume(day, ip, used, reason);
+            if (completedRx) {
+                // Claim before opening a connection. Failed sessions, restarts and
+                // concurrent collectors must not reopen this cycle's exception.
+                StateRecheck check = stateRechecks.get(ip);
+                write(recheckMarker(day, ip), "peer=" + check.peer + "\ntargetAdmittedAt=" + check.targetTime
+                        + "\npeerAdmittedAt=" + check.peerTime + "\n");
+            }
+            consume(day, ip, used, completedRx ? "LLDP_STATE_RX_RETRY" : reason);
             return true;
         });
+    }
+
+    /** Only the targeted batch can supply a verified one-way UP/DOWN link.
+     * The ordinary LLDP unique-IP exception does not override Rx protection.
+     */
+    private static final class StateRecheck {
+        final String peer;
+        final long targetTime, peerTime;
+
+        StateRecheck(String[] fields) throws IOException {
+            if (fields.length != 4 || !ip(fields[0]).equals(fields[0]) || !ip(fields[2]).equals(fields[2])
+                    || fields[0].equals(fields[2])) throw new IOException("Invalid LLDP state endpoints");
+            peer = fields[2];
+            try {
+                targetTime = Long.parseLong(fields[1]);
+                peerTime = Long.parseLong(fields[3]);
+                if (targetTime <= 0 || targetTime >= peerTime) throw new NumberFormatException();
+            } catch (NumberFormatException invalid) {
+                throw new IOException("Invalid LLDP state admission order", invalid);
+            }
+        }
+    }
+
+    private static Map<String, StateRecheck> readStateRechecks(String day) throws IOException {
+        String file = setting("true.daily.lldp.stateFile", "TRUE_DAILY_LLDP_STATE_FILE", "");
+        if (file.isEmpty()) return Collections.emptyMap();
+        List<String> lines = Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8);
+        if (lines.size() < 2 || !"version=1".equals(lines.get(0)) || !("day=" + day).equals(lines.get(1)))
+            throw new IOException("Invalid LLDP state batch or collection day");
+        Map<String, StateRecheck> checks = new HashMap<>();
+        for (String line : lines.subList(2, lines.size())) {
+            String[] fields = line.split("\t", -1);
+            StateRecheck check = new StateRecheck(fields);
+            if (checks.put(fields[0], check) != null) throw new IOException("Duplicate LLDP state target");
+        }
+        return checks;
+    }
+
+    private Path recheckMarker(String day, String ip) {
+        return root.resolve(day).resolve("lldp-state-retried").resolve(ip + ".properties");
+    }
+
+    private boolean canRecheck(String day, String ip) throws IOException {
+        StateRecheck check = stateRechecks.get(ip);
+        return check != null && Files.notExists(recheckMarker(day, ip))
+                && matchesAdmission(day, ip, check.targetTime) && matchesAdmission(day, check.peer, check.peerTime);
+    }
+
+    private boolean matchesAdmission(String day, String ip, long stamp) throws IOException {
+        return count(day, ip) > 0 && Long.toString(stamp).equals(read(counter(day, ip)).get("lastAdmittedAt"));
     }
 
     /** Reserve both sides under one cross-process lock before selected logs are archived.
