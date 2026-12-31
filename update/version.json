@@ -1,6 +1,6 @@
 {
-  "version": "1.2.58",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.58/BotGetLog_Multi-dist-1.2.58.zip",
-  "sha256": "870a5c3ba1e49a2ab246a04316fc59a90f648455f9c3ed25bfc894ed1dad5365",
-  "notes": "Released 1.2.58: Windows Auto Update syncs defaults/NEW_Site.csv from a verified site reference at launch and checks the Input cmdSet. Local settings are kept. Back up NEW_Site.csv before upgrading from 1.1.29 or earlier."
+  "version": "1.2.59",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.59/BotGetLog_Multi-dist-1.2.59.zip",
+  "sha256": "05d1e584600cc62cf1376de0d3e64305645526071f95732c34f5f98f3ba80831",
+  "notes": "Released 1.2.59: Scheduled TRUE collection can recheck the earlier endpoint of a verified one-way LLDP UP/DOWN link once after Rx completion. The daily attempt limit still applies. Close Excel before updating."
 }
