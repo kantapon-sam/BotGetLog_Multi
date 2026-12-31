@@ -69,10 +69,10 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.58: Windows Auto Update syncs defaults/NEW_Site.csv from a verified site
-    // reference at launch and checks the Input cmdSet. Local settings are kept. Back up
-    // NEW_Site.csv before upgrading from 1.1.29 or earlier.
-    private static final String FALLBACK_VERSION = "1.2.58";
+    // Version 1.2.59: Scheduled TRUE collection can recheck the earlier endpoint of a verified
+    // one-way LLDP UP/DOWN link once after Rx completion. The daily attempt limit still applies.
+    // Close Excel before updating.
+    private static final String FALLBACK_VERSION = "1.2.59";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";
