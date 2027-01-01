@@ -1,6 +1,6 @@
 {
-  "version": "1.2.59",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.59/BotGetLog_Multi-dist-1.2.59.zip",
-  "sha256": "05d1e584600cc62cf1376de0d3e64305645526071f95732c34f5f98f3ba80831",
-  "notes": "Released 1.2.59: Scheduled TRUE collection can recheck the earlier endpoint of a verified one-way LLDP UP/DOWN link once after Rx completion. The daily attempt limit still applies. Close Excel before updating."
+  "version": "1.2.60",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.60/BotGetLog_Multi-dist-1.2.60.zip",
+  "sha256": "1c42ee5ffde9a2bcd7b4b1db8dfdd0f429607268abbbca6bce8f72bc0e8c1d18",
+  "notes": "Released 1.2.60: TRUE LLDP keeps each neighbor with its own Port ID on shared interfaces. Physical port totals are counted once. Close Excel before updating."
 }
