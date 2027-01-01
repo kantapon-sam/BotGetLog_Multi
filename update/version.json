@@ -1,6 +1,6 @@
 {
-  "version": "1.2.60",
-  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.60/BotGetLog_Multi-dist-1.2.60.zip",
-  "sha256": "1c42ee5ffde9a2bcd7b4b1db8dfdd0f429607268abbbca6bce8f72bc0e8c1d18",
-  "notes": "Released 1.2.60: TRUE LLDP keeps each neighbor with its own Port ID on shared interfaces. Physical port totals are counted once. Close Excel before updating."
+  "version": "1.2.61",
+  "url": "https://github.com/kantapon-sam/BotGetLog_Multi/releases/download/v1.2.61/BotGetLog_Multi-dist-1.2.61.zip",
+  "sha256": "691755f989ae721bdbc32419316dd67d231d0a94a34dc6ec9657421cc2e8b9ab",
+  "notes": "Released 1.2.61: ZTE Link Optical keeps metre and kilometre units, decimals and exact port readings. Close Excel before updating."
 }
