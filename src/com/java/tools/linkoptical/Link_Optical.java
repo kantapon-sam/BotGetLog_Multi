@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +23,7 @@ public class Link_Optical {
     private static final Pattern P_NODE_PREFIXED = Pattern.compile(
             "(?i)\\b((?:CPE|PN\\d?|PN|DN\\d?|DN|RN\\d?|RN|AGN\\d?|AGN|AN\\d?|AN)-[A-Z0-9-]+)\\b");
     private static final Pattern P_ALNUM7_ANY = Pattern.compile("(?i)(?<![A-Z0-9])([A-Z0-9]{7})(?![A-Z0-9])");
+    private static final Pattern TRUE_RADIO = Pattern.compile("(?i)^RN-[A-Z0-9_-]+-AC-R[0-9]+(?:-[A-Z0-9_-]+)?$");
     private static final Pattern P_HUAWEI_PORT_BW = Pattern.compile(
             "(?i)([0-9]+(?:\\.[0-9]+)?)\\s*([MGT])(?:bps|bit/s)?");
     private static final Pattern P_NOKIA_CONNECTOR_PORT = Pattern.compile(
@@ -231,12 +233,12 @@ public class Link_Optical {
     }
 
     public static ProcessResult processFiles(File[] inputFiles, File outputDir, boolean showDialogs) throws Exception {
-        return processFiles(inputFiles, outputDir, showDialogs, java.util.Collections.emptyMap());
+        return export(inputFiles, outputDir, showDialogs, java.util.Collections.emptyMap(), null);
     }
 
     public static ProcessResult processFiles(File[] inputFiles, File outputDir, boolean showDialogs,
                                              Map<String, String> deviceNames) throws Exception {
-        // Resolve each network independently in the same namespace as its exported rows.
+        // DTAC retains its alias namespace and unique reverse-peer resolution.
         return export(inputFiles, outputDir, showDialogs, deviceNames, new HuaweiLldpPairs(deviceNames));
     }
 
@@ -300,6 +302,10 @@ public class Link_Optical {
             }
 
             java.util.Set<String> juniperNames = new java.util.HashSet<String>();
+            // Extra LLDP records describe the same physical interface. Skip those
+            // rows in the two port-based reports without retaining the full CSV.
+            BitSet additionalPeers = new BitSet();
+            boolean trueExport = pairs == null;
             int rowNumber = 0;
             try (FileWriter fwAll = new FileWriter(fullFile, false)) {
                 fwAll.write(header);
@@ -313,7 +319,9 @@ public class Link_Optical {
                     AggregationMembership aggregation = new AggregationMembership(pathOutput);
                     try (BufferedReader br = aggregation.reader(new FileReader(lldpFile))) {
                         boolean huawei = pathOutput.contains("_HW-LLDP-Link_OPTIC_");
-                        String chunk = Check_Link_Optical.parse(br, pathOutput, null, pairs);
+                        Check_Link_Optical.ExportPeers peers = trueExport ? new Check_Link_Optical.ExportPeers() : null;
+                        String chunk = Check_Link_Optical.parse(br, pathOutput, null, pairs, peers);
+                        String previousPort = null;
                         for (String legacyRow : chunk.split("\\r?\\n")) {
                             if (legacyRow.trim().isEmpty()) continue;
                             String[] values = splitCsvLineSimple(legacyRow);
@@ -323,14 +331,31 @@ public class Link_Optical {
                             if (pathOutput.contains("_J-LLDP-Link_OPTIC_") && values.length > 0) {
                                 juniperNames.add(normalizeJuniperIdentity(values[0]));
                             }
+                            String local = values.length > 2 ? values[2] : "";
+                            if (peers != null && values.length > 6) {
+                                // Juniper already emits each adjacency. Huawei, Nokia and
+                                // ZTE supply an ordered set of name/PortID pairs per log.
+                                boolean emitted = false;
+                                for (String[] peer : peers.at(local)) {
+                                    if (emitted) additionalPeers.set(rowNumber + 1);
+                                    values[5] = peer[0];
+                                    values[6] = peer[1];
+                                    fwAll.write(aggregation.append(csvRow(values), local) + "\n");
+                                    rowNumber++;
+                                    emitted = true;
+                                }
+                                if (emitted) continue;
+                                if (!local.isEmpty() && local.equals(previousPort)) additionalPeers.set(rowNumber + 1);
+                                previousPort = local;
+                            }
                             rowNumber++;
-                            if (huawei) pairs.observe(values, rowNumber);
-                            fwAll.write(aggregation.append(legacyRow, values.length > 2 ? values[2] : "") + "\n");
+                            if (huawei && pairs != null) pairs.observe(values, rowNumber);
+                            fwAll.write(aggregation.append(legacyRow, local) + "\n");
                         }
                     }
                 }
             }
-            pairs.resolve(fullFile);
+            if (pairs != null) pairs.resolve(fullFile);
             System.out.println("[INFO] Generated " + output_LLDP);
 
             // =========================
@@ -372,6 +397,7 @@ public class Link_Optical {
                 }
 
                 String neigh = cols[5];
+                if (trueExport && TRUE_RADIO.matcher(neigh.trim()).matches()) continue;
                 boolean juniperNeighbor = !neigh.trim().isEmpty()
                         && (cols[2].matches("(?i)(?:ge|xe|et)-\\d+/\\d+/\\d+(?::\\d+)?")
                             || juniperNames.contains(normalizeJuniperIdentity(neigh)));
@@ -423,6 +449,7 @@ public class Link_Optical {
 
             String portRow;
             boolean firstLinePort = true;
+            int portRecord = 0;
 
             while ((portRow = portReader.readLine()) != null) {
                 if (firstLinePort) {
@@ -430,7 +457,7 @@ public class Link_Optical {
                     continue;
                 }
 
-                if (portRow.trim().isEmpty()) {
+                if (additionalPeers.get(++portRecord) || portRow.trim().isEmpty()) {
                     continue;
                 }
 
@@ -517,7 +544,7 @@ public class Link_Optical {
                 formattedDateTime4 = now4.format(formatter);
             }
 
-            File descriptionFile = DescriptionChecker.process(fullFile, outputDir, formattedDateTime4);
+            File descriptionFile = DescriptionChecker.process(fullFile, outputDir, formattedDateTime4, additionalPeers);
             String output_DESCRIPTION = descriptionFile.getName();
 
             // 5) DataCPU_Memory_xxx.csv is generated directly from the same

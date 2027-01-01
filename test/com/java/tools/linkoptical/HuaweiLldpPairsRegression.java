@@ -36,7 +36,8 @@ public final class HuaweiLldpPairsRegression {
                 ? Link_Optical.processFiles(files, output, false, Collections.emptyMap())
                 : Link_Optical.processFiles(files, output, false);
         List<String> rows = Files.readAllLines(data.getFullLldpFile().toPath());
-        if (rows.size() != files.length + 1 || data.getOutputFiles().size() != 5) throw new AssertionError(rows);
+        if (data.getOutputFiles().size() != 5 || rows.size() < files.length + 1
+                || dtac && rows.size() != files.length + 1) throw new AssertionError(rows);
         if (!dtac && rows.stream().anyMatch(line -> line.startsWith(A + ",") && line.contains("," + B + "," + Y + ","))) {
             if (Files.readAllLines(data.getNeighborFile().toPath()).stream()
                     .noneMatch(line -> line.startsWith(A + ",") && line.contains("," + B + "," + Y + ",")))
@@ -61,8 +62,11 @@ public final class HuaweiLldpPairsRegression {
         File a = log(dir, 1, A, X, "UP", 2, peer(2, B, Y) + radio);
         File b = log(dir, 2, B, Y, "UP", 2, peer(1, A, X) + radio);
         List<String> both = export(dir, false, b, a);
+        if (both.size() != 5) throw new AssertionError(both);
         check(both, A, B, Y);
         check(both, B, A, X);
+        check(both, A, RADIO, Z);
+        check(both, B, RADIO, Z);
         check(export(dir, true, a, b), A, B, Y);
         java.util.Map<String, String> names = new java.util.HashMap<>();
         names.put(A, "CPE-MappedA");
@@ -73,9 +77,11 @@ public final class HuaweiLldpPairsRegression {
         check(mapped, "CPE-MappedA", "DN-MappedB", Y);
         check(mapped, "DN-MappedB", "CPE-MappedA", X);
         check(export(dir, true, a), A, RADIO, Z);
-        check(export(dir, false, a), A, RADIO, Z);
+        List<String> oneWay = export(dir, false, a);
+        check(oneWay, A, RADIO, Z);
+        check(oneWay, A, B, Y);
         File alias = log(dir, 4, B, Y, "UP", 1, peer(1, A, X));
-        check(export(dir, false, a, b, alias), A, RADIO, Z);
+        check(export(dir, true, a, b, alias), A, RADIO, Z);
         b = log(dir, 2, B, Y, "UP", 2, radio + peer(9, A, X));
         check(export(dir, false, a, b), A, B, Y);
         b = log(dir, 2, B, Y, "UP", 1, peer(1, A, X));
@@ -89,16 +95,20 @@ public final class HuaweiLldpPairsRegression {
         if (!export(dir, false, a, control, b).contains(untouched.get(1)))
             throw new AssertionError("Unrelated single-neighbor row changed");
         b = log(dir, 2, B, Y, "DOWN", 1, peer(1, A, X));
-        check(export(dir, false, a, b), A, RADIO, Z);
+        check(export(dir, true, a, b), A, RADIO, Z);
         b = log(dir, 2, B, Y, "UP", 1, peer(1, A, Y));
-        check(export(dir, false, a, b), A, RADIO, Z);
+        check(export(dir, true, a, b), A, RADIO, Z);
         b = log(dir, 2, B, Y, "UP", 2, peer(1, A, X) + "Neighbor index :2\nSystem name :other\n");
-        check(export(dir, false, a, b), A, RADIO, Z);
+        check(export(dir, true, a, b), A, RADIO, Z);
         b = log(dir, 2, B, Y, "UP", 2, peer(1, A, X) + peer(2, C, X));
         File c = log(dir, 3, C, X, "UP", 1, peer(1, B, Y));
         List<String> ambiguous = export(dir, false, a, b, c);
+        if (ambiguous.size() != 6) throw new AssertionError(ambiguous);
         check(ambiguous, A, RADIO, Z);
+        check(ambiguous, A, B, Y);
+        check(ambiguous, B, A, X);
         check(ambiguous, B, C, X);
+        check(export(dir, true, a, b, c), A, RADIO, Z);
         System.out.println("PASS HuaweiLldpPairsRegression");
     }
 }

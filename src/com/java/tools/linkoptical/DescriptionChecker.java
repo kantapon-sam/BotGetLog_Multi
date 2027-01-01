@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -34,7 +35,7 @@ final class DescriptionChecker {
     private DescriptionChecker() {
     }
 
-    static File process(File lldpFile, File outputFolder, String timestamp) throws IOException {
+    static File process(File lldpFile, File outputFolder, String timestamp, BitSet additionalPeers) throws IOException {
         if (lldpFile == null || !lldpFile.isFile()) {
             throw new IOException("LLDP file not found: " + lldpFile);
         }
@@ -63,7 +64,7 @@ final class DescriptionChecker {
                     "Description Check"
             ));
 
-            stats = processFile(lldpFile.toPath(), writer, newSiteByOldSite);
+            stats = processFile(lldpFile.toPath(), writer, newSiteByOldSite, additionalPeers);
         }
 
         System.out.println("[INFO] Description source      : " + lldpFile.getName());
@@ -77,7 +78,7 @@ final class DescriptionChecker {
     }
 
     private static ProcessStats processFile(Path inputFile, BufferedWriter writer,
-            Map<String, String> newSiteByOldSite) throws IOException {
+            Map<String, String> newSiteByOldSite, BitSet additionalPeers) throws IOException {
         ProcessStats stats = new ProcessStats();
 
         try (BufferedReader reader = newCsvReader(inputFile)) {
@@ -98,6 +99,7 @@ final class DescriptionChecker {
             String record;
             while ((record = readCsvRecord(reader)) != null) {
                 stats.rowsRead++;
+                if (additionalPeers.get((int) stats.rowsRead)) continue;
                 List<String> row = parseCsvRecord(record);
 
                 String currentState = getField(row, currentStateIndex).trim();

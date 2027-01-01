@@ -20,7 +20,7 @@ public class Check_Link_Optical {
             "^BW\\s+([0-9]+(?:\\.[0-9]+)?)\\s*([GMK]?)bit/s\\b", Pattern.CASE_INSENSITIVE);
 
     public static String Sub(BufferedReader br, String path) throws IOException {
-        return parse(br, path, null, null);
+        return parse(br, path, null, null, null);
     }
 
     /** Use the exporter's LLDP sections, before the optical port join can omit peers. */
@@ -29,11 +29,30 @@ public class Check_Link_Optical {
             throw new IOException("Unsupported DTAC LLDP log " + path);
         }
         Set<String> peers = new LinkedHashSet<>();
-        parse(br, path, peers, null);
+        parse(br, path, peers, null, null);
         return peers;
     }
 
-    static String parse(BufferedReader br, String path, Set<String> peers, HuaweiLldpPairs pairs) throws IOException {
+    /** Complete LLDP observations from one TRUE transcript, in advertisement order. */
+    static final class ExportPeers {
+        private final Map<String, Map<String, String[]>> byPort = new HashMap<>();
+
+        void add(String local, String name, String port) {
+            if (local == null || local.isEmpty() || name == null || name.isEmpty()
+                    || port == null || port.isEmpty()) return;
+            String key = name.toUpperCase(Locale.ROOT) + "\0" + port.toUpperCase(Locale.ROOT);
+            byPort.computeIfAbsent(local, k -> new LinkedHashMap<>())
+                    .putIfAbsent(key, new String[]{name, formatNeighborPort(port)});
+        }
+
+        Iterable<String[]> at(String local) {
+            Map<String, String[]> records = byPort.get(local);
+            return records == null ? java.util.Collections.emptyList() : records.values();
+        }
+    }
+
+    static String parse(BufferedReader br, String path, Set<String> peers, HuaweiLldpPairs pairs,
+                        ExportPeers exportPeers) throws IOException {
         String line;
         String Str_LLDP_all = "";
         List<String> lines = new ArrayList<>();
@@ -134,7 +153,7 @@ Pattern pHasNeighbor = Pattern.compile(
                 // Example: GigabitEthernet0/6/0 has 1 neighbor(s):
                 Matcher mHas = pHasNeighbor.matcher(t);
                 if (mHas.find()) {
-                    recordHuaweiPeer(lldpMap, currentLocalPort, neighborName, neighborPort, singlePeer);
+                    recordHuaweiPeer(lldpMap, currentLocalPort, neighborName, neighborPort, singlePeer, exportPeers);
 
                     currentLocalPort = mHas.group(1).trim();
                     singlePeer = "1".equals(mHas.group(2));
@@ -155,7 +174,7 @@ Pattern pHasNeighbor = Pattern.compile(
                 if (field.equalsIgnoreCase("Neighbor index")) {
                     // Never combine one peer's name with the next peer's port.
                     // If the last block is incomplete retain the last complete one.
-                    recordHuaweiPeer(lldpMap, currentLocalPort, neighborName, neighborPort, false);
+                    recordHuaweiPeer(lldpMap, currentLocalPort, neighborName, neighborPort, false, exportPeers);
                     neighborName = neighborPort = null;
                 } else if (field.equalsIgnoreCase("Sysname") || field.equalsIgnoreCase("System name")) {
                     neighborName = t.substring(colon + 1).trim();
@@ -166,7 +185,7 @@ Pattern pHasNeighbor = Pattern.compile(
             }
 
             if (peers != null) return "";
-            recordHuaweiPeer(lldpMap, currentLocalPort, neighborName, neighborPort, singlePeer);
+            recordHuaweiPeer(lldpMap, currentLocalPort, neighborName, neighborPort, singlePeer, exportPeers);
             boolean inIntf = false;
             String currentIntf = "";
             String currentState = "";
@@ -438,6 +457,7 @@ Pattern pHasNeighbor = Pattern.compile(
                 portId = portId.replace(" ", "");
 
                 lldpMap.put(localIf, new String[]{sysName.trim(), portId.trim()});
+                if (exportPeers != null) exportPeers.add(localIf, sysName.trim(), portId.trim());
                 if (peers != null) peers.add(sysName.trim());
             }
             if (peers != null) return "";
@@ -1071,7 +1091,12 @@ Pattern pHasNeighbor = Pattern.compile(
             for (int i = 0; i < lines.size(); i++) {
                 String l = lines.get(i).trim();
 
-                if (l.matches("(?i).*ethernet\\s+lldp\\s+remote-info.*")) {
+                boolean nextPort = l.matches("(?i).*ethernet\\s+lldp\\s+remote-info.*");
+                if (exportPeers != null && inPeerBlock && (nextPort || l.startsWith("Remote Peer Index"))) {
+                    exportPeers.add(formatInterface(peerPort), sysName, cleanNokiaNeighborPort(portId, portDesc));
+                    if (!nextPort) portId = portDesc = sysName = "";
+                }
+                if (nextPort) {
 
                     //               System.out.println(l);
                     if (inPeerBlock && !peerPort.isEmpty()) {
@@ -1092,6 +1117,7 @@ Pattern pHasNeighbor = Pattern.compile(
                     }
 
                     inPeerBlock = true;
+                    peerPort = "";
                     Matcher portMatcher = Pattern.compile("\\b[0-9]+/[0-9]+/[A-Za-z0-9/]+\\b").matcher(l);
                     if (portMatcher.find()) {
                         peerPort = portMatcher.group().trim();
@@ -1121,7 +1147,8 @@ Pattern pHasNeighbor = Pattern.compile(
                     int j = i + 1;
                     while (j < lines.size()) {
                         String next = lines.get(j).trim();
-                        if (next.isEmpty() || next.startsWith("System Name") || next.startsWith("System Description")) {
+                        if (next.isEmpty() || next.startsWith("System Name") || next.startsWith("System Description")
+                                || next.startsWith("Remote Peer Index")) {
                             break;
                         }
                         appendNokiaWrappedText(descBlock, next);
@@ -1151,6 +1178,8 @@ Pattern pHasNeighbor = Pattern.compile(
             }
 
             if (inPeerBlock && !peerPort.isEmpty()) {
+                if (exportPeers != null)
+                    exportPeers.add(formatInterface(peerPort), sysName, cleanNokiaNeighborPort(portId, portDesc));
                 Map<String, String> rec = new LinkedHashMap<>();
                 rec.put("SiteCode", siteCode);
                 rec.put("IP", ipLoopback);
@@ -1448,9 +1477,10 @@ Pattern pHasNeighbor = Pattern.compile(
     }
 
     private static void recordHuaweiPeer(Map<String, String[]> peers, String local, String name,
-                                         String port, boolean singlePeer) {
+                                         String port, boolean singlePeer, ExportPeers exportPeers) {
         if (local == null || name == null) return;
         if (!name.isEmpty() && port != null && !port.isEmpty()) {
+            if (exportPeers != null) exportPeers.add(local, name, port);
             peers.put(local, new String[]{name, port});
         } else if (singlePeer) {
             // Single peers can have a missing name or ID. Retain the known field.

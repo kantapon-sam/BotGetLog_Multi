@@ -69,10 +69,10 @@ public class BotToolLauncher {
     private static final String DELETED_LOG_CHECKER_JAR_NAME = "Deleted_Log_Checker.jar";
     private static final String OUTPUT_DIR = "_output";
     private static final String TRUE_LINK_OPTICAL_AUTO_ARG = "--auto-link-optical";
-    // Version 1.2.59: Scheduled TRUE collection can recheck the earlier endpoint of a verified
-    // one-way LLDP UP/DOWN link once after Rx completion. The daily attempt limit still applies.
+    // Version 1.2.60: TRUE LLDP exports keep each neighbor and its matching port when multiple
+    // neighbors share an interface. The physical port totals stay separate.
     // Close Excel before updating.
-    private static final String FALLBACK_VERSION = "1.2.59";
+    private static final String FALLBACK_VERSION = "1.2.60";
     private static final int WEB_PING_TIMEOUT_MS = 800;
     private static final String JAVA_INITIAL_HEAP = "-Xms256m";
     private static final String JAVA_MAX_HEAP = "-Xmx2048m";
