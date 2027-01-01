@@ -18,6 +18,24 @@ public class Check_Link_Optical {
 
     private static final Pattern ZTE_INTERFACE_BANDWIDTH = Pattern.compile(
             "^BW\\s+([0-9]+(?:\\.[0-9]+)?)\\s*([GMK]?)bit/s\\b", Pattern.CASE_INSENSITIVE);
+    // Unsupported interfaces and logical units also end the previous port's readings.
+    private static final Pattern ZTE_OPTICAL_ROW = Pattern.compile(
+            "^(?:[a-z0-9_-]+/\\d+\\S*|[a-z]+-\\d+|smartgroup\\d+|loopback\\d+)(?=\\s|$)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern ZTE_DISTANCE = Pattern.compile(
+            "(?:(?<=\\w-)|(?<!\\S))([0-9]+(?:\\.[0-9]+)?)\\s*(km|m)(?=$|[-\\s])",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern ZTE_MODULE_CONTINUATION = Pattern.compile(
+            "^\\d+(?:\\.\\d+)?(?:[GM]-|\\s*(?:km|m|nm)\\b)", Pattern.CASE_INSENSITIVE);
+
+    private static String zteOpticalDistance(String module) {
+        if (module.toLowerCase(Locale.ROOT).contains("unsupported")) return "";
+        // The leading 100M in 100M-550m-SFP is the module speed, not metres.
+        String type = module.replaceFirst("^[0-9]+(?:\\.[0-9]+)?M(?=-)", "BW");
+        Matcher match = ZTE_DISTANCE.matcher(type);
+        if (!match.find() || !match.group(1).matches(".*[1-9].*")) return "";
+        return match.group(1) + match.group(2).toLowerCase(Locale.ROOT);
+    }
 
     public static String Sub(BufferedReader br, String path) throws IOException {
         return parse(br, path, null, null, null);
@@ -472,7 +490,7 @@ Pattern pHasNeighbor = Pattern.compile(
                     inOpticalSection = true;
                     continue;
                 }
-                if (l.contains("#show interface")) {
+                if (inOpticalSection && l.matches("^\\s*\\S+#.*")) {
                     inOpticalSection = false;
                     break;
                 }
@@ -501,7 +519,7 @@ Pattern pHasNeighbor = Pattern.compile(
                     continue;
                 }
 
-                if (l.matches("^(gei|xgei|xxvgei|cgei|ptp)-[0-9/]+.*")) {
+                if (ZTE_OPTICAL_ROW.matcher(l).find()) {
 
                     if (!currentPort.isEmpty()) {
 
@@ -511,7 +529,7 @@ Pattern pHasNeighbor = Pattern.compile(
                         //   System.out.println("   Rx lanes = " + rxVals);
                         // System.out.println("   Tx lanes = " + txVals);
                         Map<String, String> rec = new LinkedHashMap<>();
-                        rec.put("Port", currentPort.trim().toLowerCase().replaceAll("\\s+", ""));
+                        rec.put("Port", currentPort.toLowerCase(Locale.ROOT));
 
                         rec.put("MaxBW", bw);
                         rec.put("Wavelength", wavelength);
@@ -528,6 +546,15 @@ Pattern pHasNeighbor = Pattern.compile(
                         txVals.clear();
                     }
 
+                    // A narrow terminal may wrap the module after the port or
+                    // speed. Rejoin only a module fragment, never another port.
+                    while (i + 1 < opticalLines.size()) {
+                        String fragment = opticalLines.get(i + 1).trim();
+                        if (ZTE_OPTICAL_ROW.matcher(fragment).find()
+                                || !ZTE_MODULE_CONTINUATION.matcher(fragment).find()) break;
+                        l += (l.endsWith("-") ? "" : " ") + fragment;
+                        i++;
+                    }
                     String[] parts = l.split("\\s+");
                     currentPort = parts[0];
 
@@ -554,26 +581,7 @@ Pattern pHasNeighbor = Pattern.compile(
                         wavelength = mOpt.group(3).trim();
                     }
 
-                    Pattern distPattern = Pattern.compile("(\\d+)\\s*km", Pattern.CASE_INSENSITIVE);
-                    Matcher distMatch = distPattern.matcher(l);
-                    if (distMatch.find()) {
-                        optDistance = distMatch.group(1).trim() + "km";
-                    } else {
-                        if (i > 0) {
-                            String prevLine = opticalLines.get(i - 1).trim();
-                            Matcher prev = distPattern.matcher(prevLine);
-                            if (prev.find()) {
-                                optDistance = prev.group(1).trim() + "km";
-                            }
-                        }
-                        if (optDistance.isEmpty() && i + 1 < opticalLines.size()) {
-                            String nextLine = opticalLines.get(i + 1).trim();
-                            Matcher next = distPattern.matcher(nextLine);
-                            if (next.find()) {
-                                optDistance = next.group(1).trim() + "km";
-                            }
-                        }
-                    }
+                    StringBuilder module = new StringBuilder(l.substring(currentPort.length()).trim());
 
                     warn = "";
                     status = "";
@@ -597,9 +605,9 @@ Pattern pHasNeighbor = Pattern.compile(
                         } catch (Exception e) {
                             val = 0f;
                         }
-                        if (idx == 0) {
+                        if (idx % 2 == 0) {
                             rxVals.add(val);
-                            warn = "[" + m.group(2).replaceAll("\\s*,\\s*", "<>") + "]";
+                            if (idx == 0) warn = "[" + m.group(2).replaceAll("\\s*,\\s*", "<>") + "]";
                         } else {
                             txVals.add(val);
                         }
@@ -645,10 +653,11 @@ Pattern pHasNeighbor = Pattern.compile(
                             continue;
                         }
 
-                            if (next.matches("^(gei|xgei|xxvgei|cgei|ptp)-[0-9/]+.*")) {
+                        if (ZTE_OPTICAL_ROW.matcher(next).find()) {
                             i = j - 1;
                             break;
                         }
+                        module.append(' ').append(next);
 
                         if (pendingTxValue != null && (next.startsWith("/[") || next.startsWith("["))) {
                             String combined = pendingTxValue + (next.startsWith("/[") ? "" : "/") + next;
@@ -668,7 +677,7 @@ Pattern pHasNeighbor = Pattern.compile(
                             pendingTxValue = null;
                         } else {
                             Matcher mVal = Pattern.compile("([-0-9.]+)/\\[([-0-9.,]+)]").matcher(next);
-                            if (mVal.find()) {
+                            while (mVal.find()) {
                                 float val = 0f;
                                 try {
                                     val = Float.parseFloat(mVal.group(1));
@@ -695,6 +704,7 @@ Pattern pHasNeighbor = Pattern.compile(
 
                         j++;
                     }
+                    optDistance = zteOpticalDistance(module.toString().trim());
 
                 } else if (currentPort != null && l.toLowerCase().contains("unknown")) {
                     Matcher m2 = Pattern.compile("N/?A\\s*/\\s*\\[\\s*([-0-9\\.]+)\\s*[,<>]\\s*([-0-9\\.]+)\\s*\\]", Pattern.CASE_INSENSITIVE).matcher(l);
@@ -721,7 +731,7 @@ Pattern pHasNeighbor = Pattern.compile(
                     float txAvg = (float) txVals.stream().mapToDouble(Float::doubleValue).average().orElse(0);
 
                     Map<String, String> rec = new LinkedHashMap<>();
-                    rec.put("Port", currentPort.trim().toLowerCase().replaceAll("\\s+", ""));
+                    rec.put("Port", currentPort.toLowerCase(Locale.ROOT));
                     rec.put("MaxBW", bw);
                     rec.put("Wavelength", wavelength);
                     rec.put("Distance", optDistance);
@@ -741,7 +751,7 @@ Pattern pHasNeighbor = Pattern.compile(
                 //       System.out.println("   Rx lanes = " + rxVals);
                 //     System.out.println("   Tx lanes = " + txVals);
                 Map<String, String> rec = new LinkedHashMap<>();
-                rec.put("Port", currentPort.trim().toLowerCase().replaceAll("\\s+", ""));
+                rec.put("Port", currentPort.toLowerCase(Locale.ROOT));
 
                 rec.put("MaxBW", bw);
                 rec.put("Wavelength", wavelength);
@@ -941,14 +951,7 @@ Pattern pHasNeighbor = Pattern.compile(
                         continue;
                     }
 
-                    String normOptPort = normalizePort(optPort);
-                    String normPort = normalizePort(port);
-
-                    if (normOptPort.equals(normPort)
-                            || normOptPort.startsWith(normPort + "/")
-                            || normPort.startsWith(normOptPort + "/")
-                            || normOptPort.replaceAll("/[0-9]+$", "").equals(normPort)
-                            || normPort.replaceAll("/[0-9]+$", "").equals(normOptPort)) {
+                    if (optPort.equalsIgnoreCase(port)) {
                         opticRec = o;
                         break;
                     }
@@ -1759,13 +1762,6 @@ Pattern pHasNeighbor = Pattern.compile(
         } catch (Exception e) {
             return utcTime;
         }
-    }
-
-    private static String normalizePort(String p) {
-        if (p == null) {
-            return "";
-        }
-        return p.trim().toLowerCase().replaceAll("\\s+", "");
     }
 
 }
